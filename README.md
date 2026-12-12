@@ -66,6 +66,6 @@ Settings are stored in ESP32 NVS and survive reboots. By default, all places are
 
 - `GET /api/zones` returns a JSON map of boolean zone availability.
 - `POST /api/zones` with `zone=forest|farm|city&side=upstream|downstream` updates a place.
-- The control page has no extra authentication beyond the Wi-Fi password; keep the URL with facilitators.
+- The control page is rendered by the ESP32 with standard HTML forms, requiring no JavaScript; this fixes an iPhone Safari issue where it stayed at Connecting. Tap Upstream or Downstream to save and refresh the page.\n- The control page has no extra authentication beyond the Wi-Fi password; keep the URL with facilitators.
 - After modifying `docs/index.html`, run `python3 tools/build.py`, then re-upload Arduino firmware.
 - The page is now stored uncompressed in flash to serve the updated game directly. This adds around 40 KB flash usage compared with gzip, but avoids filesystem setup.
