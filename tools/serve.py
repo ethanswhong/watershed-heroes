@@ -13,6 +13,7 @@ import urllib.parse
 
 WEB = pathlib.Path(__file__).resolve().parent.parent / "docs"
 STATES = {"clear", "green", "verygreen", "hab", "party"}
+zones = {"forest": True, "farm": True, "city": True}
 lake = "clear"
 
 
@@ -20,9 +21,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(WEB), **k)
 
+    def do_POST(self):
+        if urllib.parse.urlparse(self.path).path != "/api/zones":
+            return self.reply(404, {"error": "not found"})
+        count = int(self.headers.get("Content-Length", "0"))
+        args = urllib.parse.parse_qs(self.rfile.read(count).decode())
+        place, side = args.get("zone", [""])[0], args.get("side", [""])[0]
+        if place not in zones or side not in ("upstream", "downstream"):
+            return self.reply(400, {"error": "invalid zone or side"})
+        zones[place] = side == "upstream"
+        return self.reply(200, zones)
+
     def do_GET(self):
         global lake
         url = urllib.parse.urlparse(self.path)
+        if url.path == "/api/zones":
+            return self.reply(200, zones)
         if url.path in ("/api/lake", "/api/ping"):
             if url.path == "/api/lake":
                 state = urllib.parse.parse_qs(url.query).get("state", [""])[0]
