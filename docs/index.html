@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#F6F3FC">
+<title>Watershed Heroes</title>
+<meta name="claude:search" content="A touchscreen game for kids about keeping a lake healthy. Players pick a place (forest, farm or city), answer two picture questions about everyday behaviors, and watch the lake stay clear or turn green into a harmful algae bloom. Soft pastel blob characters and illustrated model scenes, ending with a Water Promise card.">
+<style>
+:root{--ink:#2E2A3B;--mute:#5B5670;--pur:#6A4CF0;--pur2:#4528B8;--bg:#F6F3FC;
+--f:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Nunito","Varela Round",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#E9E4F5;overflow:hidden;font-family:var(--f);color:var(--ink);-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-touch-callout:none}
+#stage{position:absolute;left:50%;top:50%;width:1180px;height:820px;background:var(--bg);overflow:hidden;transform-origin:50% 50%}
+.scr{position:absolute;inset:0;animation:fadein .35s ease both}
+@keyframes fadein{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+button{font-family:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer;text-align:inherit}
+h1,h2,p{margin:0}
+h1,h2{font-weight:700}
+.btn{height:60px;width:100%;border-radius:18px;background:var(--pur);color:#fff;font-size:24px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;transition:transform .12s;flex-shrink:0}
+.btn:active{transform:scale(.96)}
+.btn.ghost{background:#fff;border:2px solid #D4CCEA;color:var(--pur2);font-size:21px;height:56px}
+.btn.wide{width:auto;padding:0 34px}
+.pill{display:flex;align-items:center;gap:8px;height:52px;padding:0 22px 0 16px;background:#fff;border-radius:999px;font-size:18px;font-weight:800;box-shadow:0 4px 14px rgba(70,50,140,.08);transition:transform .12s}
+.pill:active{transform:scale(.95)}
+.shadow{box-shadow:0 8px 24px rgba(70,50,140,.08)}
+
+/* characters */
+.blob{display:block;flex-shrink:0;overflow:visible}
+.bob{animation:bob 2.6s ease-in-out infinite;animation-delay:var(--d,0s);transform-origin:50% 100%}
+@keyframes bob{0%,100%{transform:none}50%{transform:translateY(-5px) scale(1.02,.98)}}
+.eyes{transform-box:fill-box;transform-origin:center;animation:blink 5s infinite;animation-delay:var(--d,0s)}
+@keyframes blink{0%,95%,100%{transform:none}97%{transform:scaleY(.1)}}
+.sway{transform-box:fill-box;transform-origin:50% 100%;animation:sway 3.2s ease-in-out infinite}
+.sway.b{animation-delay:-1.1s}.sway.c{animation-delay:-2.2s}
+@keyframes sway{50%{transform:rotate(1.8deg)}}
+.twk{animation:twk 2.6s steps(1) infinite}
+@keyframes twk{50%{opacity:.3}}
+.sun{transform-box:fill-box;transform-origin:center;animation:pulse 3s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.14)}}
+.spk{transform-box:fill-box;transform-origin:center;animation:twinkle 1.6s ease-in-out infinite}
+.spk:nth-child(2){animation-delay:-.5s}.spk:nth-child(3){animation-delay:-1.1s}.spk:nth-child(4){animation-delay:-.8s}
+@keyframes twinkle{0%,100%{transform:scale(.35);opacity:.3}50%{transform:scale(1);opacity:1}}
+
+/* home */
+.home{padding:30px 56px 34px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;justify-content:space-between;align-items:center}
+.brand{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:800}
+.topr{display:flex;align-items:center;gap:14px}
+.chip{display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:4px 20px 4px 6px;box-shadow:0 4px 14px rgba(70,50,140,.08);font-size:18px;font-weight:700}
+.chip b{color:#2A65A6}
+.conn{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#6E6886}
+.conn i{width:10px;height:10px;border-radius:50%;background:#C9C3D9}
+.conn.ok i{background:#2FA36B}
+.hero{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+.hero h1{font-size:46px;line-height:1.1}
+.hero p{font-size:21px;color:var(--mute)}
+.tiles{display:flex;justify-content:center;gap:30px}
+.tw{display:flex;flex-direction:column;align-items:center;position:relative}
+.tile{width:84px;height:84px;border:2px solid #DAD3EA;border-radius:24px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.tile.on{border:3px solid var(--pur)}
+.tick{position:absolute;top:70px;width:26px;height:26px;border-radius:50%;background:var(--pur);display:flex;align-items:center;justify-content:center}
+.tl{font-size:16px;font-weight:700;color:#6E6886;margin-top:20px}
+.tile.on+.tick+.tl{color:var(--ink);font-weight:800}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;flex:1}
+.card{border-radius:32px;padding:18px 24px 24px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.card h2{font-size:32px}
+.card .s{font-size:18px;font-weight:800}
+.card .m{font-size:15px;margin-bottom:10px;font-weight:600}
+.card .btn{margin-top:auto}
+.card .btn.done{background:#fff;color:#5A3FD6}
+
+/* question */
+.q{padding:28px 56px 32px;display:flex;flex-direction:column;gap:20px}
+.qhead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.qhead .pill{justify-self:start}
+.qmid{display:flex;align-items:center;gap:14px;font-size:17px;font-weight:700;color:var(--mute)}
+.zchip{border-radius:999px;padding:6px 16px;font-size:17px;font-weight:800}
+.dots{display:flex;gap:6px}
+.dots i{height:10px;width:10px;border-radius:6px;background:#D4CCEA}
+.dots i.done{background:#B7A2F2}
+.dots i.on{width:28px;background:var(--pur)}
+.qpanel{border-radius:32px;padding:14px 36px 0 28px;display:flex;align-items:flex-end;gap:28px;height:210px;overflow:hidden;flex-shrink:0}
+.scene{position:relative;width:260px;height:196px;flex-shrink:0}
+.gnd{position:absolute;left:0;right:0;bottom:0;height:40px;line-height:0}
+.gnd svg{width:100%;height:40px}
+.ch{position:absolute}
+.qtext{display:flex;flex-direction:column;gap:6px;align-self:center;padding-bottom:8px}
+.kick{font-size:18px;font-weight:800;letter-spacing:.04em}
+.qtext h1{font-size:36px;line-height:1.15}
+.ask{font-size:28px;font-weight:600}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;flex:1}
+.opt{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#fff;border:3px solid #E3DCF2;border-radius:32px;box-shadow:0 8px 24px rgba(70,50,140,.08);transition:transform .15s,border-color .15s}
+.opt:active,.opt.pressed{transform:scale(.97);border-color:var(--pur)}
+.letter{position:absolute;top:18px;left:20px;width:44px;height:44px;border-radius:50%;background:#EEE9FD;color:#5A3FD6;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.art{position:relative;width:300px;height:200px}
+.art .gnd{left:20px;right:20px}
+.art .row{position:absolute;left:0;right:0;bottom:14px;display:flex;align-items:flex-end;justify-content:center;gap:4px}
+.opt h2{font-size:34px;text-align:center}
+.opt p{font-size:19px;color:var(--mute);text-align:center}
+.hint{display:flex;justify-content:center;align-items:center;gap:10px;font-size:18px;font-weight:700;color:var(--mute)}
+
+/* result */
+.res{padding:32px 48px;display:flex;gap:28px}
+.lp{flex:1.55 1 0;min-width:0;height:756px;background:#fff;border:4px solid #fff;border-radius:32px;padding:0 0 24px;display:flex;flex-direction:column;gap:12px;overflow:hidden;box-shadow:0 8px 24px rgba(70,50,140,.08);transition:border-color .4s}
+.stripes{height:12px;flex-shrink:0}
+.res.p3 .stripes{height:18px;background:repeating-linear-gradient(-45deg,#FFC93C 0 16px,#3A2F1F 16px 32px);background-size:45.25px 45.25px;animation:slide 1s linear infinite}
+@keyframes slide{to{background-position:45.25px 0}}
+.res.p3 .lp{border-color:#FFC93C;animation:alarm 1.2s ease-in-out 3}
+@keyframes alarm{50%{box-shadow:0 0 0 12px rgba(255,201,60,.45)}}
+.hdrs{display:grid;padding:0 28px}
+.hdr{grid-area:1/1;display:flex;align-items:center;gap:16px;transition:opacity .45s}
+.hdr>div{display:flex;flex-direction:column;gap:4px}
+.res .alarm{opacity:0}.res.p3 .alarm{opacity:1}.res.p3 .watch{opacity:0}
+.badge{align-self:flex-start;border-radius:999px;padding:4px 14px;font-size:15px;font-weight:800;letter-spacing:.1em}
+.hdr h1{font-size:40px;line-height:1.1}
+.hdr p{font-size:19px;font-weight:700}
+.lake{position:relative;height:392px;flex-shrink:0;margin:0 28px}
+.lake>svg{position:absolute;left:0;top:0}
+.lake .ch{transition:opacity .6s,transform .7s cubic-bezier(.3,1.6,.5,1);transform-origin:50% 100%}
+.ph1,.ph2,.ph3{opacity:0;transform:scale(.3)}
+.p1 .ph1,.p2 .ph2,.p3 .ph3{opacity:1;transform:none}
+.p2 .u2,.p3 .u3{opacity:0;transform:scale(.3)}
+.lo,.li{transition:fill 1.2s}
+.res.p1 .lo{fill:#CFE8B4}.res.p1 .li{fill:#A9DB8C}
+.res.p2 .lo{fill:#A7D78C}.res.p2 .li{fill:#7CC466}
+.res.p3 .lo{fill:#86C66A}.res.p3 .li{fill:#62B04E}
+.scum,.sign{opacity:0;transition:opacity 1s}
+.res.p3 .scum{opacity:.6}.res.p3 .sign{opacity:1}
+.look{margin:auto 28px 0;border-radius:20px;padding:14px 20px;display:flex;align-items:center;gap:14px;font-size:20px;font-weight:800;line-height:1.3}
+.rp{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:16px}
+.meter{background:#fff;border-radius:32px;padding:20px 18px 16px}
+.meter .t{text-align:center;font-size:22px;font-weight:600;color:var(--mute);margin-bottom:8px}
+.cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cell{position:relative;display:flex;flex-direction:column;align-items:center;padding:6px 0 10px;border-radius:20px;border:3px solid transparent;transition:border-color .4s,background .4s}
+.cell span{font-size:17px;font-weight:700;color:var(--mute)}
+.cell.sel{border-color:var(--pur);background:#EEE9FD}
+.cell.sel span{color:var(--pur2);font-weight:800}
+.habtag{position:absolute;top:-12px;right:-6px;background:#3A2F1F;color:#FFC93C;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:800;letter-spacing:.06em;opacity:0;transform:scale(.4);transition:opacity .4s,transform .4s}
+.res.p3 .habtag{opacity:1;transform:none}
+.okline{margin-top:10px;text-align:center;font-size:15px;font-weight:700;color:#3D6B2F}
+.after{display:flex;flex-direction:column;gap:16px;flex:1;transition:opacity .5s}
+.res.bad:not(.p3) .after{opacity:0;pointer-events:none}
+.why{border-radius:24px;padding:16px 20px}
+.why b{display:block;font-size:20px;margin-bottom:4px}
+.why p{font-size:17px;line-height:1.4;color:#2E3E52}
+.acts{margin-top:auto;display:flex;flex-direction:column;gap:12px}
+
+/* pledge */
+.pl{padding:34px 56px;display:flex;gap:44px}
+.pl .l{flex:1.1 1 0;min-width:0;display:flex;flex-direction:column;gap:14px}
+.pl .r{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px}
+.plh{display:flex;align-items:center;gap:14px}
+.plh>div{display:flex;flex-direction:column;gap:4px}
+.plh h1{font-size:42px;line-height:1.1}
+.prom{display:flex;align-items:center;gap:18px;width:100%;padding:8px 24px 8px 14px;border-radius:26px;border:3px solid #fff;background:#fff;box-shadow:0 6px 18px rgba(70,50,140,.07);transition:transform .12s,border-color .2s,background .2s}
+.prom:active{transform:scale(.98)}
+.prom.sel{border-color:var(--pur);background:#EEE9FD}
+.prom .tx{display:flex;flex-direction:column;gap:4px;flex:1}
+.prom .lab{font-size:28px;font-weight:700}
+.prom .sub{font-size:17px;color:var(--mute)}
+.mine{display:none;align-items:center;gap:6px;background:var(--pur);color:#fff;border-radius:999px;padding:8px 16px;font-size:16px;font-weight:800;white-space:nowrap}
+.prom.sel .mine{display:flex}
+.hcard{width:420px;background:#FFFDF8;border:3px dashed #CDBB9F;border-radius:28px;padding:24px 30px 28px;transform:rotate(-2deg);box-shadow:0 16px 40px rgba(70,50,140,.14);display:flex;flex-direction:column;align-items:center;gap:8px}
+.hcard .k{font-size:15px;font-weight:800;letter-spacing:.12em;color:#7A6650}
+.hcard .pp{display:flex;align-items:flex-end;gap:6px}
+.hcard .i{font-size:18px;font-weight:700;color:var(--mute)}
+.hcard .big{font-size:36px;font-weight:700;text-align:center;line-height:1.1}
+.hcard .nm{width:100%;display:flex;align-items:flex-end;gap:10px;margin-top:14px;font-size:18px;font-weight:700;color:var(--mute)}
+.hcard .nm i{flex:1;border-bottom:2px solid #CDBB9F;height:22px}
+.pl .acts{width:420px;margin:0}
+.party{position:absolute;inset:0;background:rgba(246,243,252,.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;animation:fadein .4s both;overflow:hidden}
+.party h1{font-size:52px;text-align:center}
+.party p{font-size:22px;color:var(--mute)}
+.conf{position:absolute;top:-40px;animation:fall linear infinite}
+@keyframes fall{to{transform:translateY(900px) rotate(600deg)}}
+.stamp{font-size:22px;font-weight:800;color:var(--pur);border:4px solid var(--pur);border-radius:14px;padding:6px 18px;transform:rotate(-6deg);animation:stamp .55s cubic-bezier(.3,1.8,.5,1) both}
+@keyframes stamp{from{transform:rotate(-6deg) scale(2.4);opacity:0}}
+.party .btn{width:320px}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main id="stage" aria-live="polite"></main>
+<script>
+'use strict';
+/* ============ Watershed Heroes — touchscreen site (served by the ESP32) ============
+   One file, no network resources. Characters, places and scenes are inline SVG built below.
+   The page tells the ESP32 how the lake should look:  GET /api/lake?state=clear|green|verygreen|hab|party
+   Opened from a laptop without the ESP32 the calls just fail quietly, so the site still works. */
+
+var W = 1180, H = 820;
+var stage = document.getElementById('stage');
+function fit() {
+  var s = Math.min(window.innerWidth / W, window.innerHeight / H);
+  stage.style.transform = 'translate(-50%,-50%) scale(' + s + ')';
+}
+window.addEventListener('resize', fit);
+fit();
+
+/* ---------- character drawing (same shapes as the design canvas) ---------- */
+var SH = {
+  round: { d: 'M60 12C88 12 108 30 108 60C108 90 90 108 60 108C30 108 12 92 12 62C12 32 32 12 60 12Z', dx: 0, dy: 0, hx: 40, hy: 32, b: 104, l: 13, r: 107, t: 12 },
+  ghost: { d: 'M60 14C86 14 102 34 102 60L102 100C96 108 90 100 84 106C78 112 72 102 66 108C60 112 54 102 48 108C42 112 36 102 30 106C24 110 18 104 18 100L18 60C18 34 34 14 60 14Z', dx: 0, dy: 2, hx: 40, hy: 34, b: 100, l: 18, r: 102, t: 14 },
+  drop: { d: 'M60 8C72 30 100 52 100 76C100 98 82 112 60 112C38 112 20 98 20 76C20 52 48 30 60 8Z', dx: 0, dy: 12, hx: 44, hy: 56, b: 108, l: 21, r: 99, t: 10 },
+  cloud: { d: 'M34 98C18 98 8 86 10 72C12 60 22 54 32 56C32 38 46 26 62 28C76 30 86 40 88 52C102 50 112 62 110 76C108 90 98 98 86 98Z', dx: 0, dy: 12, hx: 52, hy: 40, b: 94, l: 11, r: 109, t: 28 },
+  spiky: { d: 'M18 104C14 80 16 56 22 34L36 52L48 22L60 48L72 20L84 50L98 30C104 56 106 80 102 104C90 112 30 112 18 104Z', dx: 0, dy: 16, hx: 30, hy: 68, b: 104, l: 17, r: 103, t: 40 },
+  bean: { d: 'M44 16C70 10 92 26 96 52C100 76 104 98 80 108C56 116 30 106 24 82C18 60 18 22 44 16Z', dx: 0, dy: 6, hx: 40, hy: 32, b: 106, l: 21, r: 99, t: 14 },
+  fluffy: { d: 'M60 10C70 10 74 18 78 20C88 16 98 24 98 34C106 38 110 48 106 56C112 64 110 76 102 80C104 92 94 102 84 100C80 110 68 114 60 108C52 114 40 110 36 100C26 102 16 92 18 80C10 76 8 64 14 56C10 48 14 38 22 34C22 24 32 16 42 20C46 18 50 10 60 10Z', dx: 0, dy: 2, hx: 38, hy: 36, b: 104, l: 9, r: 111, t: 10 },
+  box: { d: 'M28 24L92 24C100 24 104 28 104 36L104 96C104 104 100 108 92 108L28 108C20 108 16 104 16 96L16 36C16 28 20 24 28 24Z', dx: 0, dy: 6, hx: 32, hy: 40, b: 104, l: 16, r: 104, t: 24 },
+  sack: { d: 'M50 26L44 14L60 20L76 14L70 26C92 34 104 56 102 80C100 100 84 110 60 110C36 110 20 100 18 80C16 56 28 34 50 26Z', dx: 0, dy: 12, hx: 38, hy: 48, b: 106, l: 19, r: 101, t: 18 },
+  fish: { d: 'M22 62C28 36 56 28 80 42L102 26C106 44 106 80 102 98L80 82C56 96 28 88 22 62Z', dx: -10, dy: 2, hx: 40, hy: 46, b: 84, l: 22, r: 100, t: 34 }
+};
+var MO = {
+  happy: { r: 0, lines: 'M40 60Q46 52 52 60M68 60Q74 52 80 60M50 70Q60 80 70 70' },
+  calm: { r: 5, lines: 'M53 70Q60 75 67 70' },
+  cheeky: { r: 0, lines: 'M41 53L50 58L41 63M79 53L70 58L79 63M52 70Q60 78 68 70' },
+  worried: { r: 5, lines: 'M38 50L49 46M82 50L71 46M50 74Q55 70 60 74Q65 78 70 74' },
+  sad: { r: 5, lines: 'M52 77Q60 69 68 77' },
+  wow: { r: 6, lines: 'M55 72a5 6 0 1 0 10 0a5 6 0 1 0 -10 0' },
+  sleepy: { r: 0, lines: 'M40 59L52 59M68 59L80 59M54 71L66 71' },
+  sick: { r: 0, lines: 'M41 53L51 63M51 53L41 63M69 53L79 63M79 53L69 63M48 74Q54 70 60 74Q66 78 72 74' }
+};
+function accPath(a, t) {
+  switch (a) {
+    case 'leaf': return 'M60 ' + (t + 4) + 'Q57 ' + (t - 8) + ' 65 ' + (t - 14) + 'Q77 ' + (t - 15) + ' 75 ' + (t - 3) + 'Q70 ' + (t + 3) + ' 60 ' + (t + 4) + 'Z';
+    case 'sprout': return 'M58.5 ' + (t + 4) + 'L61.5 ' + (t + 4) + 'L61.5 ' + (t - 8) + 'L58.5 ' + (t - 8) + 'ZM60 ' + (t - 7) + 'Q50 ' + (t - 17) + ' 44 ' + (t - 9) + 'Q52 ' + (t - 3) + ' 60 ' + (t - 7) + 'ZM60 ' + (t - 7) + 'Q70 ' + (t - 17) + ' 76 ' + (t - 9) + 'Q68 ' + (t - 3) + ' 60 ' + (t - 7) + 'Z';
+    case 'sparkle': return 'M98 ' + (t - 8) + 'L101 ' + (t - 1) + 'L108 ' + (t + 2) + 'L101 ' + (t + 5) + 'L98 ' + (t + 12) + 'L95 ' + (t + 5) + 'L88 ' + (t + 2) + 'L95 ' + (t - 1) + 'Z';
+    case 'spots': return 'M30 84a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM78 90a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM72 36a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM88 70a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z';
+    default: return '';
+  }
+}
+function blob(o, size) {
+  size = size || o.size || 100;
+  var s = SH[o.shape] || SH.round, m = MO[o.mood] || MO.happy, r = m.r, t = s.t, b = s.b;
+  var h = Math.round(size * 154 / 120);
+  function dot(x) { return 'M' + (x - r) + ' 58a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0Z'; }
+  function shine(x) { return 'M' + (x + 0.5) + ' 55.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0Z'; }
+  var limbs = o.legs ? 'M50 ' + b + 'L48 ' + (b + 20) + 'L40 ' + (b + 21) + 'M70 ' + b + 'L72 ' + (b + 20) + 'L80 ' + (b + 21) +
+    'M' + (s.l + 3) + ' 78L' + (s.l - 8) + ' 67M' + (s.r - 3) + ' 78L' + (s.r + 8) + ' 67' : '';
+  var acc = accPath(o.acc, t);
+  var d = (Math.random() * 3).toFixed(2);
+  return '<svg class="blob bob" style="--d:-' + d + 's" width="' + size + '" height="' + h + '" viewBox="0 -18 120 154" aria-hidden="true">' +
+    (limbs ? '<path d="' + limbs + '" fill="none" stroke="#2E2A3B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' : '') +
+    '<path d="' + s.d + '" fill="' + o.color + '"/>' +
+    '<ellipse cx="' + s.hx + '" cy="' + s.hy + '" rx="9" ry="5" fill="#fff" opacity=".45" transform="rotate(-28 ' + s.hx + ' ' + s.hy + ')"/>' +
+    (acc ? '<path d="' + acc + '" fill="' + (o.accColor || '#3E8E63') + '"/>' : '') +
+    '<g transform="translate(' + s.dx + ' ' + s.dy + ')">' +
+    '<ellipse cx="35" cy="70" rx="6.5" ry="3.8" fill="#FF7F9A" opacity=".45"/><ellipse cx="85" cy="70" rx="6.5" ry="3.8" fill="#FF7F9A" opacity=".45"/>' +
+    (r ? '<g class="eyes"><path d="' + dot(46) + dot(74) + '" fill="#2E2A3B"/><path d="' + shine(46) + shine(74) + '" fill="#fff"/></g>' : '') +
+    '<path d="' + m.lines + '" fill="none" stroke="#2E2A3B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></svg>';
+}
+
+var CAT = {
+  biscuit: { color: '#E9B98C', shape: 'bean', mood: 'cheeky', legs: true },
+  poop: { color: '#9A6A48', shape: 'drop', mood: 'cheeky' },
+  scoop: { color: '#BFE6CF', shape: 'sack', mood: 'happy', acc: 'sparkle', accColor: '#F2B33D', legs: true },
+  crumple: { color: '#C9C6D6', shape: 'sack', mood: 'cheeky', legs: true },
+  scrap: { color: '#FFE08A', shape: 'bean', mood: 'happy' },
+  bin: { color: '#8FB3D9', shape: 'box', mood: 'happy', legs: true },
+  clover: { color: '#F7CF5C', shape: 'bean', mood: 'happy', acc: 'sprout', accColor: '#5FAE5A', legs: true },
+  fizz: { color: '#F6A9C8', shape: 'box', mood: 'wow', acc: 'sparkle', accColor: '#F2B33D', legs: true },
+  cow: { color: '#EFE6DA', shape: 'round', mood: 'happy', acc: 'spots', accColor: '#4A4558', legs: true },
+  drip: { color: '#A9D6F5', shape: 'drop', mood: 'calm' },
+  trough: { color: '#9CCBF2', shape: 'box', mood: 'calm' },
+  leaves: { color: '#F4A261', shape: 'fluffy', mood: 'cheeky' },
+  drainy: { color: '#B7A2F2', shape: 'box', mood: 'calm', legs: true },
+  greenbin: { color: '#7CC99A', shape: 'box', mood: 'happy', legs: true },
+  lawn: { color: '#A9DB8C', shape: 'ghost', mood: 'calm', acc: 'sprout', accColor: '#5FAE5A' },
+  splash: { color: '#8EC3EE', shape: 'fish', mood: 'happy' },
+  algae: { color: '#A9DB8C', shape: 'fluffy', mood: 'happy' },
+  algaeRound: { color: '#A9DB8C', shape: 'round', mood: 'calm' },
+  cyano: { color: '#2FA39A', shape: 'fluffy', mood: 'cheeky', acc: 'spots', accColor: '#1E7A72' },
+  cyanoSpiky: { color: '#2A8F87', shape: 'spiky', mood: 'cheeky', acc: 'spots', accColor: '#1E7A72' },
+  cyanoSmall: { color: '#3DB3A8', shape: 'fluffy', mood: 'cheeky' }
+};
+function C(name, size, extra) {
+  var o = {}, k;
+  for (k in CAT[name]) o[k] = CAT[name][k];
+  if (extra) for (k in extra) o[k] = extra[k];
+  o.size = size;
+  return o;
+}
+
+/* ---------- small icons ---------- */
+var I = {
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5L8 12L15 19" fill="none" stroke="#2E2A3B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  hand: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V4.5A1.5 1.5 0 0 1 12 4.5V10M12 9.5A1.5 1.5 0 0 1 15 9.5V11M15 10.5A1.5 1.5 0 0 1 18 10.5V15C18 18.5 15.5 21 12.5 21C10 21 8.5 19.8 7 17.8L4.8 14.6A1.5 1.5 0 0 1 7.2 12.8L9 14.5" fill="none" stroke="#5B5670" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  drop: '<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5C14 6 19 10 19 14.5A7 7 0 0 1 5 14.5C5 10 10 6 12 2.5Z" fill="#7FB8E8"/></svg>',
+  plus: '<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V19M5 12H19" stroke="#B9B1CF" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  warn: '<svg width="64" height="64" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0"><path d="M12 2.8L22.5 20.5H1.5Z" fill="#FFC93C" stroke="#3A2F1F" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 9V14.2" stroke="#3A2F1F" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.3" fill="#3A2F1F"/></svg>',
+  ok: '<svg width="64" height="64" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10.5" fill="#BFE6CF"/><path d="M7 12.5L10.5 16L17 8.5" fill="none" stroke="#2F5E43" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  watch: '<svg width="64" height="64" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10.5" fill="#EEE9FD"/><path d="M4.5 12C6.5 8.5 9 7 12 7S17.5 8.5 19.5 12C17.5 15.5 15 17 12 17S6.5 15.5 4.5 12Z" fill="none" stroke="#5A3FD6" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="#5A3FD6"/></svg>',
+  retry: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12A8 8 0 1 0 6.5 6.2M4 4V8.5H8.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  arrow: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H19M13 6L19 12L13 18" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+};
+function check(color, size) {
+  return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5L10 17L19 7.5" fill="none" stroke="' + color + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function eye(color) {
+  return '<svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0"><path d="M2 12C5 6.5 8.5 4.5 12 4.5S19 6.5 22 12C19 17.5 15.5 19.5 12 19.5S5 17.5 2 12Z" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.6" fill="' + color + '"/></svg>';
+}
+
+/* ---------- ground strips ---------- */
+var GROUND = {
+  grass: '<path d="M0 40C40 24 80 32 120 26C160 20 200 30 240 40Z" fill="#A9DBA0"/><path d="M40 34L44 20L48 34M184 34L188 18L192 34M200 36L204 26L208 36" fill="none" stroke="#5FAE5A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+  stream: '<path d="M0 22C40 10 70 34 120 22C170 10 200 32 240 20L240 40L0 40Z" fill="#8EC3EE"/><path d="M20 28C40 22 56 32 80 28M140 26C160 20 176 30 200 26" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>',
+  field: '<path d="M0 40C50 18 190 18 240 40Z" fill="#E8C98E"/><path d="M30 36C80 26 160 26 210 36M60 30C100 24 140 24 180 30" fill="none" stroke="#C99A55" stroke-width="3" stroke-linecap="round"/>',
+  street: '<rect x="0" y="16" width="240" height="24" rx="8" fill="#CFCBD9"/><path d="M20 28H50M80 28H110M140 28H170" stroke="#fff" stroke-width="3" stroke-linecap="round"/><rect x="196" y="22" width="30" height="12" rx="3" fill="#6E6886"/><path d="M202 22V34M208 22V34M214 22V34M220 22V34" stroke="#CFCBD9" stroke-width="2"/>',
+  lawn: '<path d="M0 40C40 24 200 24 240 40Z" fill="#A9DB8C"/><path d="M30 36L33 28L36 36M110 34L113 26L116 34M190 36L193 28L196 36" fill="none" stroke="#5FAE5A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+};
+function ground(type) {
+  if (!GROUND[type]) return '';
+  return '<div class="gnd"><svg viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true">' + GROUND[type] + '</svg></div>';
+}
+
+/* ---------- the three model illustrations ---------- */
+var PED = '<path d="M132 150H148V186H132Z" fill="#4A4558"/><ellipse cx="140" cy="190" rx="46" ry="11" fill="#4A4558"/><ellipse cx="140" cy="152" rx="112" ry="27" fill="#E4DCF2"/><ellipse cx="140" cy="146" rx="112" ry="25" fill="#fff"/>';
+var MODEL = {
+  forest:
+    '<g class="sway c"><path d="M68 132h4v6h-4zM96 124h4v10h-4zM122 132h4v6h-4zM150 132h4v6h-4zM178 124h4v10h-4zM206 132h4v6h-4z" fill="#B88A66"/>' +
+    '<path d="M59 132Q70 135 81 132L70 103.4ZM61.6 115.3Q70 117 78.4 115.3L70 88ZM112 132Q124 135 136 132L124 98.2ZM114.9 112.2Q124 114.3 133.1 112.2L124 80ZM141 132Q152 135 163 132L152 102.1ZM143.6 114.5Q152 116.4 160.4 114.5L152 86ZM197 132Q208 135 219 132L208 104.7ZM199.6 116Q208 117.7 216.4 116L208 90Z" fill="#A6D8BA"/>' +
+    '<circle cx="98" cy="115" r="13" fill="#B0DDC1"/><circle cx="180" cy="114" r="14" fill="#B0DDC1"/></g>' +
+    '<g class="sway b"><path d="M54 137h4v10h-4zM82 145h4v6h-4zM114 136h4v11h-4zM142 145h4v6h-4zM174 145h4v6h-4zM204 137h4v10h-4zM230 145h4v6h-4z" fill="#B88A66"/>' +
+    '<path d="M71 145Q84 148 97 145L84 112.5ZM74.1 126Q84 128 93.9 126L84 95ZM130 145Q144 148 158 145L144 107.3ZM133.4 123Q144 125.3 154.6 123L144 87ZM164 145Q176 148 188 145L176 113.8ZM166.9 126.8Q176 128.7 185.1 126.8L176 97ZM223 145Q232 147 241 145L232 122.9ZM225.2 132.1Q232 133.4 238.8 132.1L232 111Z" fill="#7FC59B"/>' +
+    '<circle cx="56" cy="129" r="12" fill="#8DCDA6"/><circle cx="116" cy="126" r="15" fill="#8DCDA6"/><circle cx="206" cy="127" r="14" fill="#8DCDA6"/></g>' +
+    '<g class="sway"><path d="M74 159h4v6h-4zM104 151h4v10h-4zM138 159h4v6h-4zM172 151h4v10h-4zM202 159h4v6h-4z" fill="#B88A66"/>' +
+    '<path d="M64 159Q76 162 88 159L76 130.4ZM66.9 142.3Q76 144 85.1 142.3L76 115ZM125 159Q140 162 155 159L140 122.6ZM128.6 137.7Q140 140 151.4 137.7L140 103ZM192 159Q204 162 216 159L204 129.1ZM194.9 141.5Q204 143.4 213.1 141.5L204 113Z" fill="#56A673"/>' +
+    '<circle cx="106" cy="141" r="14" fill="#63B482"/><circle cx="174" cy="142" r="13" fill="#63B482"/>' +
+    '<ellipse cx="131.5" cy="151" rx="3.2" ry="2" fill="#FF7F9A" opacity=".5"/><ellipse cx="148.5" cy="151" rx="3.2" ry="2" fill="#FF7F9A" opacity=".5"/>' +
+    '<circle cx="135" cy="146" r="2.4" fill="#2E2A3B"/><circle cx="145" cy="146" r="2.4" fill="#2E2A3B"/><path d="M137 152Q140 155 143 152" fill="none" stroke="#2E2A3B" stroke-width="2.2" stroke-linecap="round"/></g>',
+  farm:
+    '<path d="M42 148C66 112 108 98 140 98C172 98 214 112 238 148Z" fill="#F7DE86"/>' +
+    '<path d="M62 140C100 124 180 124 218 140M80 126C108 114 172 114 200 126M102 113C122 106 158 106 178 113" fill="none" stroke="#E0B13C" stroke-width="4" stroke-linecap="round"/>' +
+    '<g class="sway b"><path d="M90 134l4-6l4 6M130 129l4-6l4 6M170 131l4-6l4 6M112 120l4-6l4 6M152 119l4-6l4 6" fill="none" stroke="#5FAE5A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>' +
+    '<path d="M64 108V124" stroke="#9A6A48" stroke-width="5" stroke-linecap="round"/><g class="sway"><circle cx="64" cy="98" r="15" fill="#8FD16A"/></g>' +
+    '<path d="M186 94L206 76L226 94V120H186Z" fill="#F4A6A0"/><path d="M181 96L206 72L231 96" fill="none" stroke="#D9706B" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M200 104H212V120H200Z" fill="#fff"/><circle cx="200" cy="91" r="2.6" fill="#2E2A3B"/><circle cx="212" cy="91" r="2.6" fill="#2E2A3B"/>' +
+    '<path d="M203 97Q206 100 209 97" fill="none" stroke="#2E2A3B" stroke-width="2.4" stroke-linecap="round"/>' +
+    '<circle class="sun" cx="236" cy="38" r="16" fill="#FFD66B"/>',
+  city:
+    '<path d="M178 36V20" stroke="#B7A2F2" stroke-width="3" stroke-linecap="round"/>' +
+    '<rect x="84" y="72" width="22" height="76" rx="4" fill="#D9CCF6"/><rect x="110" y="48" width="26" height="100" rx="4" fill="#D9CCF6"/><rect x="140" y="60" width="22" height="88" rx="4" fill="#D9CCF6"/><rect x="166" y="36" width="24" height="112" rx="4" fill="#D9CCF6"/><rect x="194" y="66" width="22" height="82" rx="4" fill="#D9CCF6"/>' +
+    '<path d="M115 58h5v5h-5zM126 70h5v5h-5zM172 46h5v5h-5zM181 58h5v5h-5zM172 70h5v5h-5zM200 76h5v5h-5z" fill="#B7A2F2"/>' +
+    '<path class="twk" d="M126 58h5v5h-5zM115 70h5v5h-5zM181 46h5v5h-5zM172 58h5v5h-5zM181 70h5v5h-5zM90 82h5v5h-5zM146 70h5v5h-5z" fill="#FFD66B"/>' +
+    '<rect x="66" y="104" width="26" height="44" rx="4" fill="#fff" stroke="#E4DCF2" stroke-width="2"/><rect x="96" y="90" width="24" height="58" rx="4" fill="#fff" stroke="#E4DCF2" stroke-width="2"/><rect x="124" y="106" width="30" height="42" rx="4" fill="#fff" stroke="#E4DCF2" stroke-width="2"/><rect x="158" y="94" width="24" height="54" rx="4" fill="#fff" stroke="#E4DCF2" stroke-width="2"/><rect x="186" y="110" width="26" height="38" rx="4" fill="#fff" stroke="#E4DCF2" stroke-width="2"/><rect x="214" y="100" width="20" height="48" rx="4" fill="#fff" stroke="#E4DCF2" stroke-width="2"/>' +
+    '<ellipse cx="129" cy="128" rx="3.5" ry="2.2" fill="#FF7F9A" opacity=".45"/><ellipse cx="149" cy="128" rx="3.5" ry="2.2" fill="#FF7F9A" opacity=".45"/>' +
+    '<circle cx="133" cy="120" r="2.8" fill="#2E2A3B"/><circle cx="145" cy="120" r="2.8" fill="#2E2A3B"/><path d="M135 127Q139 131 143 127" fill="none" stroke="#2E2A3B" stroke-width="2.4" stroke-linecap="round"/>'
+};
+function model(z, size) {
+  return '<svg width="' + size + '" height="' + Math.round(size * 0.75) + '" viewBox="0 0 280 210" aria-hidden="true">' + PED + MODEL[z] + '</svg>';
+}
+
+/* ---------- content ---------- */
+var ZONES = ['forest', 'farm', 'city'];
+var Z = {
+  forest: { name: 'Forest', sub: 'Protect Nature', bg: '#D7EFE0', ink: '#2F5E43', meta: '#4D5B52' },
+  farm: { name: 'Farm', sub: 'Farm Responsibly', bg: '#FFEBAE', ink: '#7A5410', meta: '#6A5730' },
+  city: { name: 'City', sub: 'Keep Runoff Clean', bg: '#E4DAFA', ink: '#4B33A8', meta: '#57507A' }
+};
+var Q = {
+  forest1: { z: 'forest', n: 1, next: 'forest2', kicker: 'UH-OH!', title: 'Biscuit made a poop next to the stream.', ask: 'What should we do?',
+    ground: 'stream', scene: [C('biscuit', 130, { x: 6, y: 18 }), C('poop', 72, { x: 150, y: 22 })],
+    good: { label: 'Scoop the poop!', sub: 'Put it in a bag and in the trash', ground: '', chars: [C('scoop', 150), C('poop', 64, { mood: 'happy' })] },
+    bad: { label: 'Leave it on the grass', sub: 'Walk away and keep playing', ground: 'grass', chars: [C('poop', 120, { legs: true })] },
+    goodFirst: true, dot: '#9A6A48', goodSrc: C('scoop', 72), habSrc: C('poop', 72, { legs: true }),
+    goodSub: 'No poop washed into the water.',
+    goodWhy: 'The poop went in the trash, so the rain only carried clean water into the stream. Splash is happy!',
+    habWhy: 'Rain washed the poop into the stream. That was way too much food, so a harmful kind called cyanobacteria grew super fast. That is a HAB.' },
+  forest2: { z: 'forest', n: 2, kicker: 'PICNIC TIME!', title: 'Lunch is done. There are wrappers and food scraps.', ask: 'Where should they go?',
+    ground: 'grass', scene: [C('crumple', 120, { x: 10, y: 16 }), C('scrap', 80, { x: 146, y: 18 })],
+    good: { label: 'Pack them up for the bin', sub: 'Take your trash with you', ground: '', chars: [C('bin', 130), C('crumple', 80, { mood: 'happy' })] },
+    bad: { label: 'Toss them in the stream', sub: 'It will float away', ground: 'stream', chars: [C('crumple', 110), C('scrap', 72, { mood: 'cheeky' })] },
+    goodFirst: false, dot: '#E9C46A', goodSrc: C('bin', 72), habSrc: C('crumple', 72),
+    goodSub: 'No trash or food scraps in the water.',
+    goodWhy: 'The wrappers and scraps went to the bin. The stream stays clean, and the fish keep a safe home.',
+    habWhy: 'Food scraps rot in the water and turn into food for algae. Too much food made cyanobacteria grow super fast. That is a HAB. Wrappers can hurt fish, too.' },
+  farm1: { z: 'farm', n: 1, next: 'farm2', kicker: 'FARM TIME!', title: 'The corn looks hungry.', ask: 'How much plant food should we give it?',
+    ground: 'field', scene: [C('clover', 120, { x: 14, y: 16, mood: 'worried' }), C('fizz', 84, { x: 150, y: 18, mood: 'calm' })],
+    good: { label: 'Just enough', sub: 'Only what the plants can eat', ground: 'field', chars: [C('clover', 120), C('fizz', 64, { mood: 'happy' })] },
+    bad: { label: 'A whole lot!', sub: 'More must be better, right?', ground: 'field', chars: [C('fizz', 84), C('fizz', 84), C('fizz', 84)] },
+    goodFirst: true, dot: '#F28DB2', goodSrc: C('clover', 72), habSrc: C('fizz', 72),
+    goodSub: 'The corn ate all its plant food.',
+    goodWhy: 'Just enough plant food means the corn eats it all. Nothing extra washes into the stream.',
+    habWhy: 'The corn could not eat it all. Rain washed the extra plant food into the stream, and it fed the cyanobacteria. That is a HAB.' },
+  farm2: { z: 'farm', n: 2, kicker: 'MOO!', title: 'The cows are thirsty, and the stream is right there.', ask: 'Where should they drink?',
+    ground: 'grass', scene: [C('cow', 130, { x: 10, y: 16, mood: 'worried' }), C('drip', 64, { x: 168, y: 22 })],
+    good: { label: 'From a water trough', sub: 'A fence keeps cows out of the stream', ground: 'grass', chars: [C('cow', 120), C('trough', 90, { mood: 'happy' })] },
+    bad: { label: 'Walk into the stream', sub: 'Splash and drink right there', ground: 'stream', chars: [C('cow', 130, { mood: 'cheeky' })] },
+    goodFirst: false, dot: '#8A6A4A', goodSrc: C('cow', 72), habSrc: C('cow', 72, { mood: 'cheeky' }),
+    goodSub: 'The cows drank from the trough.',
+    goodWhy: 'With a fence and a trough, cow poop stays out of the stream. The water stays clean.',
+    habWhy: 'Cows poop where they drink! The poop in the stream fed the cyanobacteria, and they grew super fast. That is a HAB.' },
+  city1: { z: 'city', n: 1, next: 'city2', kicker: 'RAKE, RAKE!', title: 'We raked a big pile of leaves by the street.', ask: 'What should we do with them?',
+    ground: 'street', scene: [C('leaves', 120, { x: 10, y: 14 }), C('drainy', 84, { x: 156, y: 14 })],
+    good: { label: 'Put them in the green bin', sub: 'They turn into compost', ground: '', chars: [C('greenbin', 120), C('leaves', 84, { mood: 'happy' })] },
+    bad: { label: 'Sweep them into the drain', sub: 'The street looks clean fast', ground: 'street', chars: [C('leaves', 100), C('drainy', 90, { mood: 'sad' })] },
+    goodFirst: false, dot: '#F4A261', goodSrc: C('greenbin', 72), habSrc: C('leaves', 72),
+    goodSub: 'The leaves went to the green bin.',
+    goodWhy: 'Storm drains go straight to the creek. Keeping leaves out of the drain keeps extra food out of the lake.',
+    habWhy: 'Storm drains go straight to the creek! The rotting leaves became food for algae, and cyanobacteria grew super fast. That is a HAB.' },
+  city2: { z: 'city', n: 2, kicker: 'HMM...', title: 'Our lawn looks a little yellow.', ask: 'How much lawn food should we use?',
+    ground: 'lawn', scene: [C('lawn', 120, { x: 16, y: 16, mood: 'worried' }), C('fizz', 84, { x: 156, y: 18, mood: 'calm' })],
+    good: { label: 'Just a little', sub: 'Read the bag with a grown-up', ground: 'lawn', chars: [C('lawn', 110, { mood: 'happy' }), C('fizz', 64, { mood: 'happy' })] },
+    bad: { label: 'Pour on the whole bag', sub: 'Make it super green!', ground: 'lawn', chars: [C('fizz', 110), C('lawn', 84, { mood: 'wow' })] },
+    goodFirst: true, dot: '#F28DB2', goodSrc: C('lawn', 72, { mood: 'happy' }), habSrc: C('fizz', 72),
+    goodSub: 'The grass ate all its lawn food.',
+    goodWhy: 'A little lawn food is all the grass needs. Nothing extra flows down the drain.',
+    habWhy: 'The grass could not eat a whole bag! Rain washed the extra down the drain, into the creek and into the lake. It fed the cyanobacteria. That is a HAB.' }
+};
+var PROMISES = [
+  { id: 'scoop', label: 'Scoop the poop!', sub: 'Help clean up after pets', c: C('scoop', 96) },
+  { id: 'trash', label: 'Trash goes in the bin', sub: 'Never in the stream', c: C('crumple', 96, { color: '#C9C6D6' }) },
+  { id: 'drain', label: 'Keep drains clean', sub: 'Leaves and trash stay out', c: C('drainy', 96, { mood: 'happy', acc: 'sparkle', accColor: '#F2B33D' }) }
+];
+var LAKE_WORDS = { clear: 'clear', green: 'a little green', verygreen: 'very green', hab: 'in trouble!', party: 'sparkling!' };
+
+/* ---------- state ---------- */
+var S;
+function reset() { S = { order: [], solved: {}, promise: 'scoop', lake: 'clear', connected: false }; }
+reset();
+var timers = [];
+function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+/* ---------- talking to the ESP32 ---------- */
+function api(path) {
+  var ctl = window.AbortController ? new AbortController() : null;
+  if (ctl) setTimeout(function () { ctl.abort(); }, 1500);
+  return fetch(path, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' });
+}
+function lake(state) {
+  S.lake = state;
+  api('/api/lake?state=' + state).then(function (r) { return r.json(); }).then(function (j) { if (j && j.ok) S.connected = true; }).catch(function () {});
+}
+function ping() {
+  api('/api/ping').then(function (r) { return r.json(); }).then(function () {
+    S.connected = true;
+    var el = document.querySelector('.conn');
+    if (el) { el.classList.add('ok'); el.lastChild.textContent = 'Model connected'; }
+  }).catch(function () {});
+}
+
+/* ---------- screens ---------- */
+var current = null;
+function show(name, html, cls) {
+  clearTimers();
+  current = name;
+  stage.innerHTML = '<div class="scr ' + (cls || '') + '">' + html + '</div>';
+  poke();
+}
+function chAt(c, extra) {
+  return '<div class="ch ' + (extra || '') + '" style="left:' + c.x + 'px;' + (c.top !== undefined ? 'top:' + c.top : 'bottom:' + c.y) + 'px">' + blob(c) + '</div>';
+}
+
+function home() {
+  var all = ZONES.every(function (z) { return S.order.indexOf(z) >= 0; });
+  var tiles = [0, 1, 2].map(function (i) {
+    var z = S.order[i];
+    if (z) return '<div class="tw"><div class="tile on" style="background:' + Z[z].bg + '">' + model(z, 76) + '</div><span class="tick">' + check('#fff', 16) + '</span><span class="tl">' + Z[z].name + '</span></div>';
+    return '<div class="tw"><div class="tile">' + I.plus + '</div><span class="tl">' + ['1st', '2nd', '3rd'][i] + ' place</span></div>';
+  }).join('');
+  var cards = ZONES.map(function (z) {
+    var done = S.order.indexOf(z) >= 0, zz = Z[z];
+    return '<div class="card" style="background:' + zz.bg + '">' + model(z, 256) +
+      '<h2>' + zz.name + '</h2><p class="s" style="color:' + zz.ink + '">' + zz.sub + '</p>' +
+      '<p class="m" style="color:' + zz.meta + '">' + (done ? '2 questions · done!' : '2 questions') + '</p>' +
+      (done ? '<button class="btn done" data-act="q:' + z + '1">' + check('#5A3FD6', 22) + 'Play again</button>'
+            : '<button class="btn" data-act="q:' + z + '1">Let\'s go!</button>') + '</div>';
+  }).join('');
+  show('home',
+    '<div class="home" style="position:absolute;inset:0">' +
+      '<div class="top"><div class="brand">' + I.drop + 'Watershed Heroes</div>' +
+        '<div class="topr"><span class="conn' + (S.connected ? ' ok' : '') + '"><i></i><span>' + (S.connected ? 'Model connected' : 'Model offline') + '</span></span>' +
+        '<div class="chip">' + blob(C('splash', 52)) + '<span>Our lake is <b>' + LAKE_WORDS[S.lake] + '</b></span></div></div></div>' +
+      '<div class="hero"><h1>' + (all ? 'You helped every place!' : 'Where will you help the water today?') + '</h1>' +
+        (all ? '<button class="btn wide" data-act="pledge">Make my Water Promise' + I.arrow + '</button>'
+             : '<p>Pick a place. Your choices change the real lake on the table!</p>') + '</div>' +
+      '<div class="tiles">' + tiles + '</div>' +
+      '<div class="cards">' + cards + '</div>' +
+    '</div>');
+  ping();
+}
+
+function question(id) {
+  var q = Q[id], z = Z[q.z];
+  var opts = q.goodFirst ? [['good', q.good], ['bad', q.bad]] : [['bad', q.bad], ['good', q.good]];
+  var optHtml = opts.map(function (o, i) {
+    return '<button class="opt" data-act="pick:' + id + ':' + o[0] + '"><span class="letter">' + 'AB'[i] + '</span>' +
+      '<div class="art">' + (o[1].ground ? ground(o[1].ground).replace('class="gnd"', 'class="gnd"') : '') +
+      '<div class="row">' + o[1].chars.map(function (c) { return blob(c); }).join('') + '</div></div>' +
+      '<h2>' + o[1].label + '</h2><p>' + o[1].sub + '</p></button>';
+  }).join('');
+  var dots = '<i class="' + (q.n === 1 ? 'on' : 'done') + '"></i><i class="' + (q.n === 2 ? 'on' : '') + '"></i>';
+  show('q:' + id,
+    '<div class="q" style="position:absolute;inset:0">' +
+      '<div class="qhead"><button class="pill" data-act="home">' + I.back + 'Places</button>' +
+        '<div class="qmid"><span class="zchip" style="background:' + z.bg + ';color:' + z.ink + '">' + z.name + '</span>Question ' + q.n + ' of 2<span class="dots">' + dots + '</span></div>' + '</div>' +
+      '<div class="qpanel" style="background:' + z.bg + '"><div class="scene">' + ground(q.ground) +
+        q.scene.map(function (c) { return chAt(c); }).join('') + '</div>' +
+        '<div class="qtext"><p class="kick" style="color:' + z.ink + '">' + q.kicker + '</p><h1>' + q.title + '</h1><p class="ask" style="color:' + z.ink + '">' + q.ask + '</p></div></div>' +
+      '<div class="opts">' + optHtml + '</div>' +
+      '<div class="hint">' + I.hand + 'Tap a picture to choose</div>' +
+    '</div>');
+}
+
+function star(x, y, r, fill) {
+  return '<path class="spk" d="M' + x + ' ' + (y - r) + 'L' + (x + r * 0.3) + ' ' + (y - r * 0.3) + 'L' + (x + r) + ' ' + y + 'L' + (x + r * 0.3) + ' ' + (y + r * 0.3) + 'L' + x + ' ' + (y + r) + 'L' + (x - r * 0.3) + ' ' + (y + r * 0.3) + 'L' + (x - r) + ' ' + y + 'L' + (x - r * 0.3) + ' ' + (y - r * 0.3) + 'Z" fill="' + fill + '"/>';
+}
+var STREAM = 'M40 70C140 70 160 150 250 182C320 206 320 250 320 270';
+function flow(color, r, op) {
+  var s = '';
+  for (var i = 0; i < 6; i++) {
+    s += '<circle r="' + r + '" fill="' + color + '" opacity="' + op + '"><animateMotion dur="3s" repeatCount="indefinite" begin="-' + (i * 0.5) + 's" path="' + STREAM + '"/></circle>';
+  }
+  return s;
+}
+
+function result(id, outcome) {
+  var q = Q[id], hab = outcome === 'bad';
+  var src = hab ? q.habSrc : q.goodSrc;
+  var chars = chAt({ x: 0, top: 0, size: src.size, color: src.color, shape: src.shape, mood: src.mood, acc: src.acc, accColor: src.accColor, legs: src.legs });
+  function at(c, x, y, cls) { var o = {}; for (var k in c) o[k] = c[k]; o.x = x; o.top = y; return chAt(o, cls); }
+  if (hab) {
+    chars += at(C('algae', 64), 120, 284, 'ph1 u2') + at(C('algaeRound', 56), 400, 282, 'ph1 u3') +
+      at(C('cyano', 92), 96, 262, 'ph2') + at(C('cyanoSmall', 60), 452, 248, 'ph2') + at(C('cyanoSpiky', 96), 352, 258, 'ph3') +
+      at(C('splash', 120), 232, 244, 'u2') + at(C('splash', 120, { mood: 'worried' }), 232, 244, 'ph2 u3') + at(C('splash', 120, { mood: 'sad' }), 232, 244, 'ph3');
+  } else {
+    chars += at(C('algae', 64), 120, 284) + at(C('splash', 120, { acc: 'sparkle', accColor: '#F2B33D' }), 236, 244) + at(C('algaeRound', 56), 400, 282);
+  }
+  var cells = [['Clear', C('round', 80, {}), '#9CCBF2', 'round', 'happy', ''], ['Green', null, '#A9DB8C', 'round', 'calm', ''], ['Very green', null, '#5FB548', 'fluffy', 'worried', 'spots']]
+    .map(function (c, i) {
+      return '<div class="cell' + (i === 0 ? ' sel' : '') + '">' + blob({ color: c[2], shape: c[3], mood: c[4], acc: c[5], accColor: '#4A9A36' }, 80) +
+        '<span>' + c[0] + '</span>' + (i === 2 ? '<em class="habtag" style="font-style:normal">+ HAB</em>' : '') + '</div>';
+    }).join('');
+  var last = !q.next;
+  var acts = hab
+    ? '<button class="btn" data-act="q:' + id + '">' + I.retry + 'Fix it! Try again</button><button class="btn ghost" data-act="home">Back to places</button>'
+    : (last
+      ? '<button class="btn" data-act="home">Pick the next place' + I.arrow + '</button><button class="btn ghost" data-act="pledge">All done!</button>'
+      : '<button class="btn" data-act="q:' + q.next + '">Next question' + I.arrow + '</button><button class="btn ghost" data-act="q:' + id + '">Try the other choice</button>');
+  var lakeSvg = '<svg width="578" height="392" viewBox="0 0 620 420" aria-hidden="true">' +
+    '<path d="' + STREAM + '" fill="none" stroke="#8EC3EE" stroke-width="38" stroke-linecap="round"/>' +
+    '<path d="M60 64C110 62 130 90 150 112M260 178C292 192 304 214 308 236" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".7"/>' +
+    (hab ? flow(q.dot, 7, 1) : flow('#FFFFFF', 5, 0.85)) +
+    '<ellipse class="lo" cx="310" cy="330" rx="270" ry="84" fill="#C4E2F8"/><ellipse class="li" cx="310" cy="336" rx="244" ry="68" fill="#9CCBF2"/>' +
+    '<path d="M150 318C170 312 190 324 210 318M420 352C440 346 460 358 480 352M300 372C318 366 336 378 354 372" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".6"/>' +
+    (hab ? '<g class="scum" fill="#2FA39A"><ellipse cx="200" cy="322" rx="40" ry="10"/><ellipse cx="392" cy="352" rx="52" ry="12"/><ellipse cx="300" cy="300" rx="26" ry="7"/><ellipse cx="480" cy="318" rx="30" ry="8"/></g>' +
+      '<g class="sign"><path d="M584 236V330" stroke="#6B5A47" stroke-width="6" stroke-linecap="round"/><path d="M584 184L612 232H556Z" fill="#FFC93C" stroke="#3A2F1F" stroke-width="3" stroke-linejoin="round"/><path d="M584 200V216" stroke="#3A2F1F" stroke-width="4" stroke-linecap="round"/><circle cx="584" cy="224" r="2.6" fill="#3A2F1F"/></g>' : '') +
+    '</svg>';
+  var sparks = hab ? '' : '<svg width="578" height="392" viewBox="0 0 578 392" aria-hidden="true" style="pointer-events:none;z-index:2">' +
+    star(232, 236, 11, '#F2B33D') + star(368, 238, 9, '#F2B33D') + star(300, 216, 7, '#FFFFFF') + star(150, 270, 8, '#FFFFFF') + '</svg>';
+  var hdrs = hab
+    ? '<div class="hdr watch">' + I.watch + '<div><span class="badge" style="background:#EEE9FD;color:#4528B8">WATCH THE LAKE</span><h1>What will happen?</h1><p style="color:#5B5670">The rain is washing it into the stream...</p></div></div>' +
+      '<div class="hdr alarm">' + I.warn + '<div><span class="badge" style="background:#3A2F1F;color:#FFC93C">HAB WARNING</span><h1>Harmful algae bloom!</h1><p style="color:#6B4A12">The water is not safe for fish, pets or people right now.</p></div></div>'
+    : '<div class="hdr">' + I.ok + '<div><span class="badge" style="background:#D7EFE0;color:#2F5E43">NICE CHOICE!</span><h1>The lake stays healthy</h1><p style="color:#3D5A48">' + q.goodSub + '</p></div></div>';
+  show('r:' + id,
+    '<div class="res ' + (hab ? 'bad' : 'good') + '" style="position:absolute;inset:0">' +
+      '<div class="lp"><div class="stripes"></div><div class="hdrs">' + hdrs + '</div>' +
+        '<div class="lake">' + lakeSvg + sparks + chars + '</div>' +
+        '<div class="look" style="background:' + (hab ? '#FFF1C9;color:#5E4100' : '#E6F3FC;color:#1F4470') + '">' + eye(hab ? '#8A5A00' : '#1F5389') +
+          (hab ? 'Look at the real lake on the table! Watch the lights change.' : 'Look at the real lake! The lights stay calm and blue.') + '</div></div>' +
+      '<div class="rp"><div class="meter shadow"><p class="t">Lake color</p><div class="cells">' + cells + '</div><p class="okline">A little green is okay. Algae feeds the fish!</p></div>' +
+        '<div class="after"><div class="why" style="background:' + (hab ? '#E6F3FC' : '#E3F4EA') + '"><b style="color:' + (hab ? '#1F5389' : '#2F5E43') + '">What happened?</b><p>' + (hab ? q.habWhy : q.goodWhy) + '</p></div>' +
+        '<div class="acts">' + acts + '</div></div></div>' +
+    '</div>');
+  if (hab) {
+    lake('clear');
+    var root = stage.querySelector('.res'), cellEls = stage.querySelectorAll('.cell');
+    var step = function (n, st) {
+      root.classList.add('p' + n);
+      for (var i = 0; i < cellEls.length; i++) cellEls[i].classList.toggle('sel', i === Math.min(n, 2));
+      lake(st);
+    };
+    later(function () { step(1, 'green'); }, 1300);
+    later(function () { step(2, 'verygreen'); }, 2600);
+    later(function () { step(3, 'hab'); }, 3900);
+  } else {
+    lake('clear');
+    S.solved[id] = true;
+    var other = q.z + (q.n === 1 ? '2' : '1');
+    if (S.solved[other] && S.order.indexOf(q.z) < 0) S.order.push(q.z);
+  }
+}
+
+function pledge() {
+  var p = PROMISES.filter(function (x) { return x.id === S.promise; })[0];
+  var list = PROMISES.map(function (x) {
+    return '<button class="prom' + (x.id === S.promise ? ' sel' : '') + '" data-act="promise:' + x.id + '">' + blob(x.c) +
+      '<span class="tx"><span class="lab">' + x.label + '</span><span class="sub">' + x.sub + '</span></span>' +
+      '<span class="mine">' + check('#fff', 18) + 'My promise</span></button>';
+  }).join('');
+  var cardChar = C(p.c.shape === 'sack' && p.id === 'trash' ? 'crumple' : p.id === 'drain' ? 'drainy' : 'scoop', 110, { mood: 'happy', legs: true });
+  if (p.id === 'drain') { cardChar.acc = 'sparkle'; cardChar.accColor = '#F2B33D'; }
+  show('pledge',
+    '<div class="pl" style="position:absolute;inset:0">' +
+      '<div class="l"><div class="plh">' + blob(C('splash', 96, { acc: 'sparkle', accColor: '#F2B33D' })) +
+        '<div><span class="badge" style="background:#DCEEFB;color:#1F5389;letter-spacing:0">Our lake is clear again</span><h1>You saved the lake!</h1></div></div>' +
+        '<p style="font-size:21px;color:#5B5670;margin-bottom:4px">Pick one Water Promise to do at home.</p>' + list + '</div>' +
+      '<div class="r"><div class="hcard"><span class="k">WATER HERO CARD</span><div class="pp">' + blob(C('splash', 100)) + blob(cardChar) + '</div>' +
+        '<span class="i">I promise to:</span><span class="big">' + p.label + '</span><div class="nm">Name<i></i></div></div>' +
+        '<div class="acts"><button class="btn" data-act="promise-go">' + check('#fff', 24) + 'I promise!</button><button class="btn ghost" data-act="home">Back to places</button></div></div>' +
+    '</div>');
+  lake('clear');
+}
+
+function party() {
+  var p = PROMISES.filter(function (x) { return x.id === S.promise; })[0];
+  var colors = ['#6A4CF0', '#F2B33D', '#7CC99A', '#8EC3EE', '#F6A9C8', '#F4A261'];
+  var conf = '';
+  for (var i = 0; i < 36; i++) {
+    var x = Math.round(Math.random() * 1160), d = (2.6 + Math.random() * 2.4).toFixed(2), dl = (Math.random() * 3).toFixed(2), c = colors[i % colors.length];
+    var shape = i % 3 === 0 ? '<circle cx="7" cy="7" r="6" fill="' + c + '"/>' : i % 3 === 1 ? '<rect x="1" y="3" width="12" height="7" rx="2" fill="' + c + '"/>' : '<path d="M7 0L9 5L14 7L9 9L7 14L5 9L0 7L5 5Z" fill="' + c + '"/>';
+    conf += '<svg class="conf" style="left:' + x + 'px;animation-duration:' + d + 's;animation-delay:-' + dl + 's" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">' + shape + '</svg>';
+  }
+  var div = document.createElement('div');
+  div.className = 'party';
+  div.innerHTML = conf + '<div style="display:flex;align-items:flex-end;gap:8px">' + blob(C('splash', 130, { acc: 'sparkle', accColor: '#F2B33D' })) + blob(C('algae', 80)) + '</div>' +
+    '<span class="stamp">PROMISE MADE!</span><h1>You are a Water Hero!</h1><p>Remember: ' + p.label + '</p>' +
+    '<button class="btn" data-act="again">Play again</button>';
+  stage.firstChild.appendChild(div);
+  lake('party');
+}
+
+/* ---------- taps ---------- */
+stage.addEventListener('click', function (e) {
+  var el = e.target.closest('[data-act]');
+  if (!el) return;
+  var a = el.getAttribute('data-act').split(':');
+  switch (a[0]) {
+    case 'home': home(); break;
+    case 'q': question(a[1]); break;
+    case 'pick':
+      el.classList.add('pressed');
+      setTimeout(function () { result(a[1], a[2]); }, 180);
+      break;
+    case 'pledge': pledge(); break;
+    case 'promise': S.promise = a[1]; pledge(); break;
+    case 'promise-go': party(); break;
+    case 'again': reset(); lake('clear'); home(); break;
+  }
+});
+
+/* back to the start if nobody touches the screen for 2 minutes (exhibit mode) */
+var idleT = null;
+function poke() {
+  clearTimeout(idleT);
+  idleT = setTimeout(function () { if (current !== 'home' || S.order.length) { reset(); lake('clear'); home(); } }, 120000);
+}
+stage.addEventListener('pointerdown', poke);
+
+lake('clear');
+home();
+</script>
+</body>
+</html>
