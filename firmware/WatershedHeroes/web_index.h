@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 56109;
+const size_t WEB_INDEX_HTML_LEN = 57506;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -70,13 +70,16 @@ h1,h2{font-weight:700}
 .tl{font-size:16px;font-weight:700;color:#6E6886;margin-top:20px}
 .tile.on+.tick+.tl{color:var(--ink);font-weight:800}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;flex:1}
-.card{border-radius:32px;padding:18px 24px 24px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.card{--zone-opacity:1;border-radius:32px;padding:18px 24px 24px;display:flex;flex-direction:column;align-items:center;gap:4px;opacity:var(--zone-opacity)}
+.card.zone-swap-out{opacity:0!important;transition:opacity .18s ease}
+.card.zone-swap-in{animation:zone-dissolve .26s ease both}
+@keyframes zone-dissolve{from{opacity:0}to{opacity:var(--zone-opacity)}}
 .card h2{font-size:32px}
 .card .s{font-size:18px;font-weight:800}
 .card .m{font-size:15px;margin-bottom:10px;font-weight:600}
 .card .btn{margin-top:auto}
 .card .btn.done{background:#fff;color:#5A3FD6}
-.card.downstream{filter:grayscale(1);opacity:.48;cursor:pointer}
+.card.downstream{--zone-opacity:.48;filter:grayscale(1);cursor:pointer}
 .card.downstream .btn{background:#89919C;color:#fff}
 .zone-notice{position:absolute;left:50%;bottom:35px;transform:translateX(-50%);z-index:99;background:#2E2A3B;color:white;border-radius:20px;padding:18px 28px;max-width:800px;font-size:23px;font-weight:750;text-align:center;box-shadow:0 8px 24px #3335;pointer-events:none}
 
@@ -435,12 +438,16 @@ function refreshZones(){
  zonesBusy=true;
  api('/api/zones').then(function(r){if(!r.ok)throw Error('offline');return r.json()})
  .then(function(data){
-   var changed=false;
-   ['forest','farm','city'].forEach(function(z){if(typeof data[z]==='boolean'&&UPSTREAM[z]!==data[z]){UPSTREAM[z]=data[z];changed=true;}});
-   if(changed){
+   var changed=[];
+   ['forest','farm','city'].forEach(function(z){
+     if(typeof data[z]==='boolean'&&UPSTREAM[z]!==data[z]){
+       UPSTREAM[z]=data[z];changed.push(z);
+     }
+   });
+   if(changed.length){
      var inZone=current&&/^([qr]):(forest|farm|city)/.exec(current);
      if(inZone&&!UPSTREAM[inZone[2]]){lake('clear');home();}
-     else if(current==='home')home();
+     else if(current==='home')updateHomeZones(changed);
    }
  }).catch(function(){}).then(function(){zonesBusy=false;});
 }
@@ -487,33 +494,71 @@ function chAt(c, extra) {
   return '<div class="ch ' + (extra || '') + '" style="left:' + c.x + 'px;' + (c.top !== undefined ? 'top:' + c.top : 'bottom:' + c.y) + 'px">' + blob(c) + '</div>';
 }
 
-function home() {
+function homeComplete() {
   var available=ZONES.filter(function(z){return UPSTREAM[z];});
-  var all=available.length>0&&available.every(function(z){return S.order.indexOf(z)>=0;});
-  var tiles = [0, 1, 2].map(function (i) {
-    var z = S.order[i];
-    if (z) return '<div class="tw"><div class="tile on" style="background:' + Z[z].bg + '">' + model(z, 76) + '</div><span class="tick">' + check('#fff', 16) + '</span><span class="tl">' + Z[z].name + '</span></div>';
-    return '<div class="tw"><div class="tile">' + I.plus + '</div><span class="tl">' + ['1st', '2nd', '3rd'][i] + ' place</span></div>';
+  return available.length>0&&available.every(function(z){return S.order.indexOf(z)>=0;});
+}
+function homeHero() {
+  return '<h1>'+(homeComplete()?'You helped every place!':'Where will you help the water today?')+'</h1>'+
+    (homeComplete()?'<button class="btn wide" data-act="pledge">Make my Water Promise'+I.arrow+'</button>'
+    :'<p>Pick a place. Your choices change the real lake on the table!</p>');
+}
+function lakeCharacter() {
+  var mood=S.lake==='hab'?'worried':(S.lake==='verygreen'?'sad':'happy');
+  return blob(C('splash',52,{mood:mood}));
+}
+function homeChip() {
+  return lakeCharacter()+'<span>Our lake is <b>'+LAKE_WORDS[S.lake]+'</b></span>';
+}
+function zoneCard(z, extraClass) {
+  var done=S.order.indexOf(z)>=0, zz=Z[z], allowed=UPSTREAM[z];
+  return '<div class="card'+(allowed?'':' downstream')+(extraClass?' '+extraClass:'')+
+    '" data-zone="'+z+'" style="background:'+zz.bg+'" data-act="'+(allowed?'':'blocked:'+z)+'">'+model(z,256)+
+    '<h2>'+zz.name+'</h2><p class="s" style="color:'+zz.ink+'">'+zz.sub+'</p>'+
+    '<p class="m" style="color:'+zz.meta+'">'+(allowed?(done?'2 questions · done!':'2 questions'):'Downstream · after reservoir')+'</p>'+
+    (!allowed?'<button class="btn" data-act="blocked:'+z+'">Move upstream to play</button>'
+    :done?'<button class="btn done" data-act="q:'+z+'1">'+check('#5A3FD6',22)+'Play again</button>'
+    :'<button class="btn" data-act="q:'+z+'1">Let\'s go!</button>')+'</div>';
+}
+// Update only the placement-dependent parts. Keep the screen DOM and character
+// animations alive instead of re-running the whole-screen fade-in.
+var zoneFadeTimers={};
+function updateHomeZones(changed) {
+  var root=stage.querySelector('.home');
+  if(!root)return;
+  var hero=root.querySelector('.hero');
+  if(hero) {
+    var next=homeHero();
+    if(hero.innerHTML!==next)hero.innerHTML=next;
+  }
+  changed.forEach(function(z){
+    var node=root.querySelector('[data-zone="'+z+'"]');
+    if(!node)return;
+    clearTimeout(zoneFadeTimers[z]);
+    node.classList.add('zone-swap-out');
+    zoneFadeTimers[z]=setTimeout(function(){
+      var replacement=document.createElement('div');
+      replacement.innerHTML=zoneCard(z,'zone-swap-in');
+      var next=replacement.firstChild;
+      if(!node.parentNode)return;
+      node.parentNode.replaceChild(next,node);
+      setTimeout(function(){next.classList.remove('zone-swap-in');},300);
+    },180);
+  });
+}
+function home() {
+  var tiles=[0,1,2].map(function(i){
+    var z=S.order[i];
+    if(z)return '<div class="tw"><div class="tile on" style="background:'+Z[z].bg+'">'+model(z,76)+'</div><span class="tick">'+check('#fff',16)+'</span><span class="tl">'+Z[z].name+'</span></div>';
+    return '<div class="tw"><div class="tile">'+I.plus+'</div><span class="tl">'+['1st','2nd','3rd'][i]+' place</span></div>';
   }).join('');
-  var cards = ZONES.map(function (z) {
-    var done=S.order.indexOf(z)>=0, zz=Z[z], allowed=UPSTREAM[z];
-    return '<div class="card' + (allowed ? '' : ' downstream') + '" style="background:' + zz.bg + '" data-act="' + (allowed ? '' : 'blocked:'+z) + '">' + model(z, 256) +
-      '<h2>' + zz.name + '</h2><p class="s" style="color:' + zz.ink + '">' + zz.sub + '</p>' +
-      '<p class="m" style="color:' + zz.meta + '">' + (allowed ? (done ? '2 questions · done!' : '2 questions') : 'Downstream · after reservoir') + '</p>' +
-      (!allowed ? '<button class="btn" data-act="blocked:' + z + '">Move upstream to play</button>' : done
-       ? '<button class="btn done" data-act="q:' + z + '1">' + check('#5A3FD6', 22) + 'Play again</button>'
-       : '<button class="btn" data-act="q:' + z + '1">Let\'s go!</button>') + '</div>';
-  }).join('');
-  show('home',
-    '<div class="home" style="position:absolute;inset:0">' +
-      '<div class="top"><div class="brand">' + I.drop + 'Watershed Heroes</div>' +
-        '<div class="topr"><span class="conn' + (S.connected ? ' ok' : '') + '"><i></i><span>' + (S.connected ? 'Model connected' : 'Model offline') + '</span></span>' +
-        '<div class="chip">' + blob(C('splash', 52)) + '<span>Our lake is <b>' + LAKE_WORDS[S.lake] + '</b></span></div></div></div>' +
-      '<div class="hero"><h1>' + (all ? 'You helped every place!' : 'Where will you help the water today?') + '</h1>' +
-        (all ? '<button class="btn wide" data-act="pledge">Make my Water Promise' + I.arrow + '</button>'
-             : '<p>Pick a place. Your choices change the real lake on the table!</p>') + '</div>' +
-      '<div class="tiles">' + tiles + '</div>' +
-      '<div class="cards">' + cards + '</div>' +
+  show('home','<div class="home" style="position:absolute;inset:0">'+
+    '<div class="top"><div class="brand">'+I.drop+'Watershed Heroes</div>'+
+    '<div class="topr"><span class="conn'+(S.connected?' ok':'')+'"><i></i><span>'+(S.connected?'Model connected':'Model offline')+'</span></span>'+
+    '<div class="chip">'+homeChip()+'</div></div></div>'+
+    '<div class="hero">'+homeHero()+'</div>'+
+    '<div class="tiles">'+tiles+'</div>'+
+    '<div class="cards">'+ZONES.map(function(z){return zoneCard(z);}).join('')+'</div>'+
     '</div>');
   ping();
 }
