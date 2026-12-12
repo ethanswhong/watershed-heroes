@@ -18,12 +18,13 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Adafruit_NeoPixel.h>
+#include <Preferences.h>
 #include "web_index.h"   // WEB_INDEX_GZ[] and WEB_INDEX_GZ_LEN, made by tools/build.py
 
 // ------------------------- change these to match your model -------------------------
 const char *AP_NAME     = "WatershedHeroes";
 const char *AP_PASSWORD = "savethelake";   // at least 8 characters, or "" for an open network
-const int   LED_PIN     = 5;               // data pin of the NeoPixel strip
+const int   LED_PIN     = 32;               // data pin of the NeoPixel strip
 const int   LED_COUNT   = 12;              // how many LEDs light the fibers
 const int   BRIGHTNESS  = 120;             // 0..255; keep it low if you power the LEDs from USB
 // -------------------------------------------------------------------------------------
@@ -31,6 +32,67 @@ const int   BRIGHTNESS  = 120;             // 0..255; keep it low if you power t
 Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
 WebServer server(80);
 DNSServer dns;
+Preferences prefs;
+uint8_t upstreamMask=7; // all upstream until configured
+const char *PLACENAMES[]={"forest","farm","city"};
+void sendZones(){
+ String out="{";
+ for(int i=0;i<3;i++){
+  if(i)out+=",";
+  out+="\"";out+=PLACENAMES[i];out+="\":";
+  out+=(upstreamMask&(1U<<i))?"true":"false";
+ }
+ out+="}";
+ server.sendHeader("Cache-Control","no-store");
+ server.send(200,"application/json",out);
+}
+void setZone(){
+ String name=server.arg("zone"),side=server.arg("side");
+ int id=-1;
+ for(int i=0;i<3;i++)if(name==PLACENAMES[i])id=i;
+ if(id<0||(side!="upstream"&&side!="downstream")){
+  server.send(400,"application/json","{\"error\":\"Invalid zone or side\"}");return;
+ }
+ if(side=="upstream")upstreamMask|=(1U<<id);
+ else upstreamMask&=~(1U<<id);
+ prefs.putUChar("zones",upstreamMask);
+ sendZones();
+}
+// Control panel is for facilitators. Access limited only by the Wi-Fi AP password.
+const char CONTROL_HTML[] PROGMEM=R"CTRL(<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Watershed Control</title>
+<style>*{box-sizing:border-box}body{font:16px system-ui,-apple-system,sans-serif;background:#f4f6f8;color:#263342;padding:20px;margin:0}
+main{max-width:540px;margin:auto}h1{font-size:27px;margin:0}p{color:#53616e;line-height:1.5}
+.place{background:#fff;border:1px solid #dbe1e6;border-radius:14px;padding:18px;margin:12px 0}
+.head{display:flex;justify-content:space-between;align-items:center}.name{font-size:20px;font-weight:750}
+.opts{display:flex;gap:8px;margin-top:13px}button{flex:1;padding:13px 6px;border:2px solid #d1dae2;border-radius:11px;background:#fff;font:inherit;font-weight:650}
+button.active{background:#dff3e7;border-color:#27885d;color:#176442}button.down.active{background:#e7eaee;border-color:#8993a0;color:#3b4758}
+#status{min-height:22px;font-size:14px}a{color:#235ca5}</style></head><body><main>
+<h1>Watershed Control</h1><p>Choose which places are before or after the reservoir. The children's screen updates automatically.</p>
+<div id="places"></div><p id="status">Connecting…</p><p><a href="/" target="_blank">Open children's game</a></p>
+</main><script>
+const names=['forest','farm','city'],data={forest:true,farm:true,city:true};
+function draw(){
+ document.getElementById('places').innerHTML=names.map(function(z){
+ return '<div class="place"><div class="head"><span class="name">'+z[0].toUpperCase()+z.slice(1)+'</span><span>'+(data[z]?'Before reservoir':'After reservoir')+'</span></div><div class="opts"><button class="'+(data[z]?'active':'')+'" onclick="setPlace(\''+z+'\',true)">Upstream</button><button class="down '+(!data[z]?'active':'')+'" onclick="setPlace(\''+z+'\',false)">Downstream</button></div></div>';
+ }).join('');
+}
+async function refresh(){
+ try{var r=await fetch('/api/zones',{cache:'no-store'});if(!r.ok)throw Error('offline');Object.assign(data,await r.json());draw();document.getElementById('status').textContent='Connected · settings saved on ESP32';}
+ catch(e){document.getElementById('status').textContent='ESP32 unavailable. Check WatershedHeroes Wi-Fi.';}
+}
+async function setPlace(z,up){
+ document.getElementById('status').textContent='Saving…';
+ try{var r=await fetch('/api/zones',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'zone='+z+'&side='+(up?'upstream':'downstream')});if(!r.ok)throw Error('save');Object.assign(data,await r.json());draw();document.getElementById('status').textContent='Saved · children's screen will update';}
+ catch(e){document.getElementById('status').textContent='Save failed. Try again.';}
+}
+draw();refresh();setInterval(refresh,4000);
+</script></body></html>)CTRL";
+void sendControl(){
+ server.sendHeader("Cache-Control","no-store");
+ server.send_P(200,"text/html",CONTROL_HTML);
+}
 
 enum Lake { CLEAR, GREEN, VERYGREEN, HAB, PARTY };
 Lake lake = CLEAR;
@@ -57,11 +119,8 @@ void setLake(Lake l) {
 
 // ------------------------------------ web ------------------------------------
 void sendSite() {
-  server.sendHeader("Content-Encoding", "gzip");
-  server.sendHeader("Cache-Control", "no-cache");
-  server.setContentLength(WEB_INDEX_GZ_LEN);
-  server.send(200, "text/html", "");
-  server.sendContent((const char *)WEB_INDEX_GZ, WEB_INDEX_GZ_LEN);
+  server.sendHeader("Cache-Control","no-cache");
+  server.send_P(200,"text/html",WEB_INDEX_HTML);
 }
 
 void sendState() {
@@ -137,6 +196,8 @@ void setup() {
   strip.setBrightness(BRIGHTNESS);
   strip.show();
 
+  prefs.begin("watershed",false);
+  upstreamMask=prefs.getUChar("zones",7)&7;
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_NAME, AP_PASSWORD);
   WiFi.setSleep(false);
@@ -146,6 +207,9 @@ void setup() {
   server.on("/", sendSite);
   server.on("/index.html", sendSite);
   server.on("/api/lake", handleLake);
+  server.on("/api/zones",HTTP_GET,sendZones);
+  server.on("/api/zones",HTTP_POST,setZone);
+  server.on("/control",HTTP_GET,sendControl);
   server.on("/api/ping", sendState);
   server.on("/hotspot-detect.html", appleOk);
   server.on("/library/test/success.html", appleOk);
@@ -155,7 +219,7 @@ void setup() {
   server.begin();
 
   Serial.printf("\nWatershed Heroes ready. Join Wi-Fi \"%s\" and open http://%s\n", AP_NAME, ip.toString().c_str());
-  Serial.printf("Website: %u bytes (gzip)\n", (unsigned)WEB_INDEX_GZ_LEN);
+  Serial.printf("Website: %u bytes (HTML)\n", (unsigned)WEB_INDEX_HTML_LEN);
   setLake(CLEAR);
 }
 
