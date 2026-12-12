@@ -142,8 +142,10 @@ const RGB BASE[] = {
   { 40, 120, 255 }    // party (sparkles on top)
 };
 
-void setLake(Lake l) {
-  lake = l;
+// Use int in the function signature: Arduino's automatic prototype generator
+// may otherwise place setLake(Lake) before the Lake enum definition.
+void setLake(int l) {
+  lake = (Lake)l;
   Serial.printf("lake -> %s\n", LAKE_NAMES[l]);
 }
 
