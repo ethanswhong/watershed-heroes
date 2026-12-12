@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 57506;
+const size_t WEB_INDEX_HTML_LEN = 57662;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -528,8 +528,11 @@ function updateHomeZones(changed) {
   if(!root)return;
   var hero=root.querySelector('.hero');
   if(hero) {
-    var next=homeHero();
-    if(hero.innerHTML!==next)hero.innerHTML=next;
+    var complete=homeComplete()?'1':'0';
+    if(hero.getAttribute('data-complete')!==complete){
+      hero.innerHTML=homeHero();
+      hero.setAttribute('data-complete',complete);
+    }
   }
   changed.forEach(function(z){
     var node=root.querySelector('[data-zone="'+z+'"]');
@@ -556,7 +559,7 @@ function home() {
     '<div class="top"><div class="brand">'+I.drop+'Watershed Heroes</div>'+
     '<div class="topr"><span class="conn'+(S.connected?' ok':'')+'"><i></i><span>'+(S.connected?'Model connected':'Model offline')+'</span></span>'+
     '<div class="chip">'+homeChip()+'</div></div></div>'+
-    '<div class="hero">'+homeHero()+'</div>'+
+    '<div class="hero" data-complete="'+(homeComplete()?'1':'0')+'">'+homeHero()+'</div>'+
     '<div class="tiles">'+tiles+'</div>'+
     '<div class="cards">'+ZONES.map(function(z){return zoneCard(z);}).join('')+'</div>'+
     '</div>');
