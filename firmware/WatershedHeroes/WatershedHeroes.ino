@@ -58,40 +58,70 @@ void setZone(){
  prefs.putUChar("zones",upstreamMask);
  sendZones();
 }
-// Control panel is for facilitators. Access limited only by the Wi-Fi AP password.
-const char CONTROL_HTML[] PROGMEM=R"CTRL(<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Watershed Control</title>
-<style>*{box-sizing:border-box}body{font:16px system-ui,-apple-system,sans-serif;background:#f4f6f8;color:#263342;padding:20px;margin:0}
-main{max-width:540px;margin:auto}h1{font-size:27px;margin:0}p{color:#53616e;line-height:1.5}
-.place{background:#fff;border:1px solid #dbe1e6;border-radius:14px;padding:18px;margin:12px 0}
-.head{display:flex;justify-content:space-between;align-items:center}.name{font-size:20px;font-weight:750}
-.opts{display:flex;gap:8px;margin-top:13px}button{flex:1;padding:13px 6px;border:2px solid #d1dae2;border-radius:11px;background:#fff;font:inherit;font-weight:650}
-button.active{background:#dff3e7;border-color:#27885d;color:#176442}button.down.active{background:#e7eaee;border-color:#8993a0;color:#3b4758}
-#status{min-height:22px;font-size:14px}a{color:#235ca5}</style></head><body><main>
-<h1>Watershed Control</h1><p>Choose which places are before or after the reservoir. The children's screen updates automatically.</p>
-<div id="places"></div><p id="status">Connecting…</p><p><a href="/" target="_blank">Open children's game</a></p>
-</main><script>
-const names=['forest','farm','city'],data={forest:true,farm:true,city:true};
-function draw(){
- document.getElementById('places').innerHTML=names.map(function(z){
- return '<div class="place"><div class="head"><span class="name">'+z[0].toUpperCase()+z.slice(1)+'</span><span>'+(data[z]?'Before reservoir':'After reservoir')+'</span></div><div class="opts"><button class="'+(data[z]?'active':'')+'" onclick="setPlace(\''+z+'\',true)">Upstream</button><button class="down '+(!data[z]?'active':'')+'" onclick="setPlace(\''+z+'\',false)">Downstream</button></div></div>';
- }).join('');
+// Facilitator control: server-rendered HTML, no JavaScript required.
+// This avoids browser JS/captive-portal issues on phones.
+void sendControl() {
+  String page;
+  page.reserve(5000);
+  page += F("<!doctype html><html lang='en'><head><meta charset='utf-8'>");
+  page += F("<meta name='viewport' content='width=device-width,initial-scale=1'>");
+  page += F("<meta http-equiv='Cache-Control' content='no-store'>");
+  page += F("<title>Watershed Control</title><style>");
+  page += F("*{box-sizing:border-box}body{font:16px system-ui,-apple-system,sans-serif;background:#f4f6f8;color:#263342;padding:20px;margin:0}");
+  page += F("main{max-width:540px;margin:auto}h1{font-size:27px;margin:0}p{color:#53616e;line-height:1.5}");
+  page += F(".place{background:white;border:1px solid #dbe1e6;border-radius:14px;padding:18px;margin:12px 0}");
+  page += F(".head{display:flex;justify-content:space-between;align-items:center;gap:10px}.name{font-size:20px;font-weight:750}");
+  page += F(".opts{display:flex;gap:8px;margin-top:13px}.opts form{flex:1}");
+  page += F("button{width:100%;padding:13px 6px;border:2px solid #d1dae2;border-radius:11px;background:white;font:inherit;font-weight:650;cursor:pointer}");
+  page += F("button.up.active{background:#dff3e7;border-color:#27885d;color:#176442}");
+  page += F("button.down.active{background:#e7eaee;border-color:#8993a0;color:#3b4758}");
+  page += F("small{color:#657183}a{color:#235ca5}");
+  page += F("</style></head><body><main><h1>Watershed Control</h1>");
+  page += F("<p>Select whether each place is before (upstream) or after (downstream) the reservoir. Changes reach the kids' game automatically.</p>");
+  for (int i = 0; i < 3; i++) {
+    const bool up = (upstreamMask & (1U << i)) != 0;
+    String display = String(PLACENAMES[i]);
+    display[0] = toupper(display[0]);
+    page += F("<div class='place'><div class='head'><span class='name'>");
+    page += display;
+    page += F("</span><small>");
+    page += up ? F("Before reservoir") : F("After reservoir");
+    page += F("</small></div><div class='opts'>");
+    for (int j = 0; j < 2; j++) {
+      bool selectUp = j == 0;
+      page += F("<form method='POST' action='/control'><input type='hidden' name='zone' value='");
+      page += PLACENAMES[i];
+      page += F("'><input type='hidden' name='side' value='");
+      page += selectUp ? F("upstream") : F("downstream");
+      page += F("'><button type='submit' class='");
+      page += selectUp ? F("up") : F("down");
+      if (up == selectUp) page += F(" active");
+      page += F("'>");
+      page += selectUp ? F("Upstream") : F("Downstream");
+      page += F("</button></form>");
+    }
+    page += F("</div></div>");
+  }
+  page += F("<p><small>Settings are saved on the ESP32. This page works without JavaScript.</small></p>");
+  page += F("<p><a href='/'>Open children's game</a></p></main></body></html>");
+  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  server.send(200, "text/html; charset=utf-8", page);
 }
-async function refresh(){
- try{var r=await fetch('/api/zones',{cache:'no-store'});if(!r.ok)throw Error('offline');Object.assign(data,await r.json());draw();document.getElementById('status').textContent='Connected · settings saved on ESP32';}
- catch(e){document.getElementById('status').textContent='ESP32 unavailable. Check WatershedHeroes Wi-Fi.';}
-}
-async function setPlace(z,up){
- document.getElementById('status').textContent='Saving…';
- try{var r=await fetch('/api/zones',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'zone='+z+'&side='+(up?'upstream':'downstream')});if(!r.ok)throw Error('save');Object.assign(data,await r.json());draw();document.getElementById('status').textContent='Saved · children's screen will update';}
- catch(e){document.getElementById('status').textContent='Save failed. Try again.';}
-}
-draw();refresh();setInterval(refresh,4000);
-</script></body></html>)CTRL";
-void sendControl(){
- server.sendHeader("Cache-Control","no-store");
- server.send_P(200,"text/html",CONTROL_HTML);
+
+void handleControlPost() {
+  String name = server.arg("zone"), side = server.arg("side");
+  int id = -1;
+  for (int i=0; i<3; i++) if (name == PLACENAMES[i]) id=i;
+  if (id < 0 || (side != "upstream" && side != "downstream")) {
+    server.send(400, "text/plain", "Invalid place or side");
+    return;
+  }
+  if (side == "upstream") upstreamMask |= (1U << id);
+  else upstreamMask &= ~(1U << id);
+  prefs.putUChar("zones", upstreamMask);
+  server.sendHeader("Location", "/control");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(303, "text/plain", "Saved. Redirecting to /control");
 }
 
 enum Lake { CLEAR, GREEN, VERYGREEN, HAB, PARTY };
@@ -210,6 +240,7 @@ void setup() {
   server.on("/api/zones",HTTP_GET,sendZones);
   server.on("/api/zones",HTTP_POST,setZone);
   server.on("/control",HTTP_GET,sendControl);
+  server.on("/control",HTTP_POST,handleControlPost);
   server.on("/api/ping", sendState);
   server.on("/hotspot-detect.html", appleOk);
   server.on("/library/test/success.html", appleOk);
