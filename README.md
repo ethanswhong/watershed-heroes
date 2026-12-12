@@ -1,5 +1,7 @@
 # Watershed Heroes — touchscreen site on an ESP32
 
+**Try it online:** https://xintongli-0201.github.io/watershed-heroes/ (the lake lights only react when the site is opened from the ESP32)
+
 Kids pick behaviors on a tablet. The ESP32 serves the website **and** changes the fiber-optic "algae" lights in the lake bowl to match.
 
 ```
