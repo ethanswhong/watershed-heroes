@@ -8,8 +8,8 @@ Kids pick behaviors on a tablet. The ESP32 serves the website **and** changes th
 docs/index.html                         the whole website (one file, all pictures are inline SVG, no internet needed)
 firmware/WatershedHeroes/              Arduino sketch for the ESP32
   WatershedHeroes.ino                    Wi-Fi network + web server + lights
-  web_index.h                            the website, gzipped (made by tools/build.py — don't edit)
-tools/build.py                         packs docs/index.html into web_index.h
+  web_index.h                            the website, embedded in flash (made by tools/build.py — don't edit)
+tools/build.py                         embeds docs/index.html into web_index.h
 tools/serve.py                         test the site on a laptop without the ESP32
 ```
 
@@ -34,7 +34,7 @@ Open http://localhost:8000. The terminal prints `LIGHTS -> green` and so on ever
 
 At the top of the sketch you can change the network name and password, `LED_PIN` (default GPIO 5), `LED_COUNT` and `BRIGHTNESS`.
 
-Size: the site is about 16 KB gzipped; the sketch uses about 74% of a standard 4 MB ESP32's app space.
+Size: the website is about 55 KB of raw HTML stored in flash; verify compiled firmware size for your board.
 
 ## What the lights do
 
@@ -57,3 +57,15 @@ Home (pick a place) → 2 questions per place (Forest, Farm, City) → a result 
 - No voice-over: the site makes no sound.
 - If nobody touches the screen for 2 minutes, it resets for the next kid.
 - The page scales to any screen size, keeping the 1180×820 tablet layout.
+
+## Facilitator control (upstream vs downstream)
+Connect to the ESP32's `WatershedHeroes` Wi-Fi and open **http://192.168.4.1/control**.
+Set each of Forest, Farm and City as **Upstream** or **Downstream** of the reservoir.
+Changes appear on the child game within about 2 seconds; downstream cards are grey but tappable and explain how to move the place upstream.
+Settings are stored in ESP32 NVS and survive reboots. By default, all places are upstream.
+
+- `GET /api/zones` returns a JSON map of boolean zone availability.
+- `POST /api/zones` with `zone=forest|farm|city&side=upstream|downstream` updates a place.
+- The control page has no extra authentication beyond the Wi-Fi password; keep the URL with facilitators.
+- After modifying `docs/index.html`, run `python3 tools/build.py`, then re-upload Arduino firmware.
+- The page is now stored uncompressed in flash to serve the updated game directly. This adds around 40 KB flash usage compared with gzip, but avoids filesystem setup.
