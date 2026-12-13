@@ -72,7 +72,7 @@ Settings are stored in ESP32 NVS and survive reboots. By default, all places are
 
 ## TP15 pump experiment (local KLAP, not Matter)
 
-The child home screen has **Bring Water Up**. The facilitator's **/control** page has Bring Water Up and Pump OFF. A start request aims for a **10-second pulse**, followed by an OFF request. **This is not a hardware fail-safe**: if the ESP32 resets, wireless networking fails, or the plug rejects the OFF command, power can remain ON. Set the plug's own auto-off/countdown safety feature in Tapo App if available, and keep its native app as the backup.
+The child home screen has **Bring Water Up**. The facilitator's **/control** page has Bring Water Up and Pump OFF. A start request aims for a **10-second pulse**, followed by an OFF request. **This is not a hardware fail-safe**: if the ESP32 resets, wireless networking fails, or the plug rejects the OFF command, power can remain ON. TP15 officially supports an **Auto-Off Timer**: enable it in the Tapo App's device settings and set a short duration appropriate to your water setup (e.g., 1 minute if offered). This is an independent backup to the 10-second ESP32 OFF request. Keep the native Tapo app as an additional manual backup.
 
 **TP15 is not tested with the ESP32 KLAP library.** The integration is conditional: without the three upstream library files or local credentials, the rest of the game still builds; the pump status is `not_configured`.
 
