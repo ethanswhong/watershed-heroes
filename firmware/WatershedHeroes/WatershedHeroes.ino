@@ -79,7 +79,7 @@ const char* pumpStatusText() {
   if (!pumpEverConfirmed) return "not_verified";
   return pumpRunning ? "on" : "off";
 }
-void sendPumpStatus(int code=200) {
+void sendPumpStatus(int code) {
   String body = String("{\"status\":\"") + pumpStatusText() +
     "\",\"configured\":" + (pumpConfigured()?"true":"false") +
     ",\"wifi\":" + (WiFi.status()==WL_CONNECTED?"true":"false") +
@@ -87,6 +87,7 @@ void sendPumpStatus(int code=200) {
   server.sendHeader("Cache-Control","no-store");
   server.send(code,"application/json",body);
 }
+void sendPumpStatus() { sendPumpStatus(200); }
 void handlePumpCommand() {
   String action = server.arg("action");
   if (action != "on" && action != "off") {
@@ -140,9 +141,13 @@ void pumpWorker(void *unused) {
             pumpAutoOffDue=false;
           }
         } else if (cmd==1) {
-          // Don't claim the pump is OFF if the ON request failed ambiguously.
+          // An ambiguous failure may have powered the pump; schedule OFF anyway.
           pumpAutoOffDue=true;
           pumpDeadline=millis()+PUMP_PULSE_MS;
+        } else {
+          // OFF failed: keep retrying even if Wi-Fi temporarily disappears.
+          pumpAutoOffDue=true;
+          pumpDeadline=millis()+5000;
         }
         pumpBusy=false;
         Serial.printf("PUMP %s: %s\n",cmd==1?"ON":"OFF",success?"confirmed":"failed");
