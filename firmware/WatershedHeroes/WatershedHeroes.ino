@@ -79,7 +79,7 @@ const char* pumpStatusText() {
   if (!pumpEverConfirmed) return "not_verified";
   return pumpRunning ? "on" : "off";
 }
-void sendPumpStatus(int code) {
+void sendPumpStatusResponse(int code) {
   String body = String("{\"status\":\"") + pumpStatusText() +
     "\",\"configured\":" + (pumpConfigured()?"true":"false") +
     ",\"wifi\":" + (WiFi.status()==WL_CONNECTED?"true":"false") +
@@ -87,21 +87,21 @@ void sendPumpStatus(int code) {
   server.sendHeader("Cache-Control","no-store");
   server.send(code,"application/json",body);
 }
-void sendPumpStatus() { sendPumpStatus(200); }
+void sendPumpStatus() { sendPumpStatusResponse(200); }
 void handlePumpCommand() {
   String action = server.arg("action");
   if (action != "on" && action != "off") {
     server.send(400,"application/json","{\"error\":\"Use action=on or off\"}");return;
   }
-  if (!pumpConfigured()) { sendPumpStatus(503); return; }
-  if (action=="on" && WiFi.status()!=WL_CONNECTED) { sendPumpStatus(503); return; }
+  if (!pumpConfigured()) { sendPumpStatusResponse(503); return; }
+  if (action=="on" && WiFi.status()!=WL_CONNECTED) { sendPumpStatusResponse(503); return; }
   // OFF always wins over queued ON commands.
   if (action=="off") {
     pumpPending=0; pumpAutoOffDue=false;
   } else if (pumpPending!=0 && !pumpBusy) {
     pumpPending=1;
   }
-  sendPumpStatus(202);
+  sendPumpStatusResponse(202);
 }
 void handlePumpControl() {
   String action=server.arg("action");
