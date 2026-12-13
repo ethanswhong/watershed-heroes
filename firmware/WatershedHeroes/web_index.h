@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 57662;
+const size_t WEB_INDEX_HTML_LEN = 59764;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -80,6 +80,10 @@ h1,h2{font-weight:700}
 .card .btn{margin-top:auto}
 .card .btn.done{background:#fff;color:#5A3FD6}
 .card.downstream{--zone-opacity:.48;filter:grayscale(1);cursor:pointer}
+.waterup{height:48px;border:2px solid #99C7E5;background:#E2F4FF;color:#1F5680;border-radius:16px;padding:0 26px;font-size:19px;font-weight:800;display:flex;gap:8px;align-items:center;justify-content:center}
+.waterup:active{transform:scale(.98)}
+.waterup[disabled]{opacity:.65;cursor:wait}
+.pump-message{position:absolute;z-index:40;right:56px;top:98px;border-radius:16px;background:#24394A;color:#fff;padding:12px 18px;font-size:18px;font-weight:750;box-shadow:0 6px 18px #2234;max-width:450px}
 .card.downstream .btn{background:#89919C;color:#fff}
 .zone-notice{position:absolute;left:50%;bottom:35px;transform:translateX(-50%);z-index:99;background:#2E2A3B;color:white;border-radius:20px;padding:18px 28px;max-width:800px;font-size:23px;font-weight:750;text-align:center;box-shadow:0 8px 24px #3335;pointer-events:none}
 
@@ -451,6 +455,34 @@ function refreshZones(){
    }
  }).catch(function(){}).then(function(){zonesBusy=false;});
 }
+function pumpMessage(message) {
+ var old=stage.querySelector('.pump-message');if(old)old.remove();
+ var el=document.createElement('div');el.className='pump-message';
+ el.setAttribute('role','status');el.textContent=message;
+ stage.appendChild(el);
+ setTimeout(function(){if(el.parentNode)el.remove();},4000);
+}
+function bringWaterUp(){
+ var btn=stage.querySelector('[data-act="waterup"]');
+ if(btn)btn.disabled=true;
+ pumpMessage('Asking the pump to bring water up…');
+ fetch('/api/pump',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=on'})
+  .then(function(r){if(!r.ok)throw Error('Pump not ready');return r.json();})
+  .then(function(){
+   var attempts=0;
+   function checkPump(){
+     fetch('/api/pump',{cache:'no-store'}).then(function(r){return r.json();})
+       .then(function(s){
+         if(s.status==='on')pumpMessage('Water is coming up! Pump will stop automatically.');
+         else if(s.status==='error'||s.status==='wifi_offline'||s.status==='not_configured')pumpMessage('Pump not ready. Ask a grown-up to use the Tapo app.');
+         else if(attempts++<12)setTimeout(checkPump,700);
+         else pumpMessage('No pump confirmation. Ask a grown-up to check.');
+       }).catch(function(){pumpMessage('Pump connection unavailable. Ask a grown-up.');});
+   }
+   checkPump();
+  }).catch(function(){pumpMessage('Pump not connected yet. Ask a grown-up to use the Tapo app.');})
+  .then(function(){if(btn)btn.disabled=false;});
+}
 function blockedZone(z){
  var old=stage.querySelector('.zone-notice');if(old)old.remove();
  var el=document.createElement('div');el.className='zone-notice';el.setAttribute('role','status');
@@ -501,7 +533,8 @@ function homeComplete() {
 function homeHero() {
   return '<h1>'+(homeComplete()?'You helped every place!':'Where will you help the water today?')+'</h1>'+
     (homeComplete()?'<button class="btn wide" data-act="pledge">Make my Water Promise'+I.arrow+'</button>'
-    :'<p>Pick a place. Your choices change the real lake on the table!</p>');
+    :'<p>Pick a place. Your choices change the real lake on the table!</p>')+
+    '<button class="waterup" data-act="waterup">💧 Bring Water Up</button>';
 }
 function lakeCharacter() {
   var mood=S.lake==='hab'?'worried':(S.lake==='verygreen'?'sad':'happy');
@@ -715,6 +748,7 @@ stage.addEventListener('click', function (e) {
   var a = el.getAttribute('data-act').split(':');
   switch (a[0]) {
     case 'home': home(); break;
+    case 'waterup': bringWaterUp(); break;
     case 'blocked': blockedZone(a[1]); break;
     case 'q': question(a[1]); break;
     case 'pick':
