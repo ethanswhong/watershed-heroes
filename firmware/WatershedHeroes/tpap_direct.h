@@ -29,6 +29,7 @@
 #include <cstring>
 #include <cstdio>
 #include <HTTPClient.h>
+#include <NetworkClientSecure.h>
 #include <ArduinoJson.h>
 #include <vector>
 #include <mbedtls/base64.h>
@@ -39,7 +40,7 @@
 #include <mbedtls/pkcs5.h>
 
 class TpapDirect {
-  String ip_, user_, pass_, stok_, error_;
+  String ip_, user_, pass_, stok_, error_, baseUrl_;
   uint8_t aesKey_[16] = {0}, nonce_[12] = {0};
   uint32_t seq_ = 0;
   bool ready_ = false;
@@ -129,7 +130,11 @@ class TpapDirect {
   bool postJson(const String&url,const String&payload,JsonDocument&response) {
     HTTPClient http;
     http.setTimeout(6500);
-    if(!http.begin(url)){error_="HTTP begin failed";return false;}
+    NetworkClientSecure secure;
+    if(url.startsWith("https://")) secure.setInsecure(); // TPAP authenticates payload separately
+    if(!(url.startsWith("https://") ? http.begin(secure,url) : http.begin(url))){
+      error_="HTTP begin failed";return false;
+    }
     http.addHeader("Content-Type","application/json; charset=UTF-8");
     int code=http.POST((uint8_t*)payload.c_str(),payload.length());
     String reply=code>0?http.getString():"";
@@ -156,8 +161,12 @@ class TpapDirect {
     mbedtls_ccm_free(&ctx);
     if(!ok){error_="AES-CCM encrypt failed";return false;}
     HTTPClient http;http.setTimeout(6500);
-    String url="http://"+ip_+"/stok="+stok_+"/ds";
-    if(!http.begin(url)){error_="DS HTTP begin failed";return false;}
+    String url=baseUrl_+"/stok="+stok_+"/ds";
+    NetworkClientSecure secure;
+    if(url.startsWith("https://")) secure.setInsecure();
+    if(!(url.startsWith("https://") ? http.begin(secure,url) : http.begin(url))){
+      error_="DS HTTP begin failed";return false;
+    }
     http.addHeader("Content-Type","application/octet-stream");
     int code=http.POST(frame.data(),frame.size());
     std::vector<uint8_t> response;
@@ -195,6 +204,26 @@ public:
   bool begin(const char*ip,const char*user,const char*pass){
     ready_=false;error_="";ip_=ip;user_=user;pass_=pass;
     // TPAP SPAKE2+ suite 1: SHA256, P-256, AES-128-CCM.
+    // Query TPAP announcement, including the device's required port and TLS mode.
+    JsonDocument discover,discovery;
+    discover["method"]="login";
+    discover["params"]["sub_method"]="discover";
+    String request;serializeJson(discover,request);
+    if(!postJson("http://"+ip_+"/",request,discovery))return false;
+    JsonVariant tpap=discovery["result"]["tpap"];
+    if(tpap.isNull()){error_="TPAP not announced";return false;}
+    bool has2=false,has0=false;
+    for(JsonVariant v: tpap["pake"].as<JsonArray>()){
+      if(v.as<int>()==2)has2=true;
+      if(v.as<int>()==0)has0=true;
+    }
+    if(!has2||has0){error_="Unsupported TPAP passcode type";return false;}
+    int tls=tpap["tls"].as<int>();
+    int port=tpap["port"].as<int>();
+    if((tls!=0&&tls!=1)||port<1||port>65535){
+      error_="Unsupported TPAP TLS/port announcement";return false;
+    }
+    baseUrl_=(tls==0?"http://":"https://")+ip_+":"+String(port);
     uint8_t ur[32];esp_fill_random(ur,32);
     uint8_t uh[16];digest((const uint8_t*)"admin",5,uh,MBEDTLS_MD_MD5);
     char hash[33];for(int i=0;i<16;i++)sprintf(hash+i*2,"%02x",uh[i]);
@@ -206,10 +235,9 @@ public:
     par["cipher_suites"].to<JsonArray>().add(1);
     par["encryption"].to<JsonArray>().add("aes_128_ccm");
     par["passcode_type"]="userpw";
-    par["stok"]=nullptr;
     String payload;serializeJson(req,payload);
     JsonDocument result;
-    if(!postJson("http://"+ip_+"/",payload,result))return false;
+    if(!postJson(baseUrl_+"/",payload,result))return false;
     JsonVariant reg=result["result"];
     if(reg["cipher_suites"].as<int>()!=1 ||
        String(reg["encryption"].as<const char*>())!="aes_128_ccm"){
@@ -221,13 +249,27 @@ public:
        !un64(reg["dev_share"].as<String>(),R) ||
        dr.size()!=32 || (R.size()!=65 && R.size()!=33)){error_="Invalid TPAP register fields";return false;}
     int iterations=reg["iterations"].as<int>();
-    if(iterations<=0||iterations>1000000){error_="Invalid PBKDF2 iterations";return false;}
-    // Primary TPAP userpw credential variant: username/password.
-    // Certain firmwares require extra_crypt or MAC-derived credentials.
-    if(!reg["extra_crypt"].isNull()){
-      error_="Device requires TPAP extra_crypt; not yet supported";return false;
+    if(iterations<=0||iterations>100000){error_="Invalid PBKDF2 iterations";return false;}
+    // TPAP plug credentials are derived from the *Tapo account password*
+    // according to the device's advertised extra_crypt transform.
+    JsonVariant crypt=reg["extra_crypt"];
+    if(crypt.isNull() || String(crypt["type"].as<const char*>())!="password_shadow"){
+      error_="Unsupported TPAP extra_crypt type";return false;
     }
-    String password=user_+"/"+pass_;
+    int passwordId=crypt["params"]["passwd_id"].as<int>();
+    String password;
+    if(passwordId==2){
+      uint8_t sh[20];
+      if(!digest((const uint8_t*)pass_.c_str(),pass_.length(),sh,MBEDTLS_MD_SHA1)){
+        error_="SHA1 credential failed";return false;
+      }
+      char text[41];for(int i=0;i<20;i++)sprintf(text+i*2,"%02x",sh[i]);
+      password=text;
+    } else if(passwordId==4) {
+      password=pass_;
+    } else {
+      error_="Unsupported TPAP password_shadow id "+String(passwordId);return false;
+    }
     uint8_t derived[80];
     int rc=mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256,
         (const uint8_t*)password.c_str(),password.length(),
@@ -297,7 +339,7 @@ public:
     share["user_share"]=b64(lb.data(),lb.size());
     share["user_confirm"]=b64(userMac,32);
     payload="";serializeJson(req,payload);result.clear();
-    if(!postJson("http://"+ip_+"/",payload,result))return false;
+    if(!postJson(baseUrl_+"/",payload,result))return false;
     std::vector<uint8_t> remoteConfirm;
     if(!un64(result["result"]["dev_confirm"].as<String>(),remoteConfirm) ||
        remoteConfirm.size()!=32){
