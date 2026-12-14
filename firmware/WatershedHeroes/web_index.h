@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 83606;
+const size_t WEB_INDEX_HTML_LEN = 84881;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -669,7 +669,7 @@ function applyZones(data){
    });
    if(changed.length){
      var inZone=current&&/^([qr]):(forest|farm|city)/.exec(current);
-     if(inZone&&!UPSTREAM[inZone[2]]){lake('clear');home();}
+     if(inZone&&!UPSTREAM[inZone[2]]){home();}
      else if(current==='home')updateHomeZones(changed);
    }
 }
@@ -705,7 +705,15 @@ function blockedZone(z){
  stage.appendChild(el);setTimeout(function(){if(el.parentNode)el.remove();},4300);
 }
 var S;
-function reset() { S = { order: [], solved: {}, promise: 'scoop', lake: 'clear', connected: false }; }
+function reset() {
+  S = { order: [], solved: {}, promise: 'scoop', lake: S ? S.lake : 'unknown', connected: !!(S && S.connected) };
+}
+function restartGame(){
+  // Only end this player's temporary celebration. Navigation never cleans a lake.
+  if(S.lake==='party' && document.querySelector('.party'))lake('clear');
+  reset();
+  home();
+}
 reset();
 var timers = [];
 function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
@@ -750,6 +758,7 @@ function runRequest(){
     if(light.sent && light.after)path+='&after='+encodeURIComponent(light.after);
     if(light.state==='bloom')path+='&elapsed='+Math.min(3900,Date.now()-light.start);
     light.sent=true;
+    saveLakeIntent();
   }
   var opts={cache:'no-store'};
   if(action){
@@ -774,6 +783,7 @@ function runRequest(){
     if(light){
       if(data.command===light.id && data.effect===light.state && wantedLake===light)wantedLake=null;
       if(wantedLake && wantedLake!==light && data.command)wantedLake.after=data.command;
+      saveLakeIntent();
       return;
     }
     if(!data.zones || typeof data.status!=='string')throw Error('Invalid snapshot');
@@ -785,6 +795,15 @@ function runRequest(){
       }else{
         wantedLake.after=data.command;
         pendingLake=wantedLake;
+      }
+    }
+    saveLakeIntent();
+    if(!wantedLake && data.effect){
+      var confirmed=data.effect==='bloom'?'hab':data.effect;
+      if(LAKE_WORDS[confirmed] && S.lake!==confirmed && !stage.querySelector('.res.bad')){
+        S.lake=confirmed;
+        var chip=stage.querySelector('.chip');
+        if(chip)chip.innerHTML=homeChip();
       }
     }
     failures=0;
@@ -816,10 +835,27 @@ function runRequest(){
 }
 var wantedLake=null, lastCommand=null;
 var lakeClient=Math.random().toString(36).slice(2,12)+'x', lakeSeq=0;
+// Preserve only the newest unconfirmed lake change across a reload in this tab.
+function saveLakeIntent(){
+  try{
+    if(wantedLake && wantedLake.state!=='party'){
+      sessionStorage.setItem('lakeIntent',JSON.stringify({client:lakeClient,seq:lakeSeq,intent:wantedLake}));
+    }else sessionStorage.removeItem('lakeIntent');
+  }catch(e){} // In-memory recovery still works when storage is unavailable.
+}
+try{
+  var saved=JSON.parse(sessionStorage.getItem('lakeIntent'));
+  if(saved && saved.intent && ['clear','bloom'].indexOf(saved.intent.state)>=0){
+    lakeClient=saved.client;lakeSeq=saved.seq;
+    wantedLake=saved.intent;
+    S.lake=wantedLake.state==='bloom'?'hab':wantedLake.state;
+  }
+}catch(e){}
 function lake(state){
   S.lake=state==='bloom'?'clear':state;
   wantedLake=pendingLake={state:state,start:Date.now(),after:lastCommand,
     id:lakeClient+(++lakeSeq).toString(36),sent:false};
+  saveLakeIntent();
   requestUpdate();
 }
 function resumeStatus(){
@@ -865,6 +901,7 @@ function lakeCharacter() {
   return blob(C('splash',52,{mood:mood}));
 }
 function homeChip() {
+  if(S.lake==='unknown')return lakeCharacter()+'<span>Checking lake...</span>';
   return lakeCharacter()+'<span>Our lake is <b>'+LAKE_WORDS[S.lake]+'</b></span>';
 }
 function zoneCard(z, extraClass) {
@@ -1044,7 +1081,6 @@ function pledge() {
         '<span class="i">I promise to:</span><span class="big">' + p.label + '</span><div class="nm">Name<i></i></div></div>' +
         '<div class="acts"><button class="btn" data-act="promise-go">' + check('#fff', 24) + 'I promise!</button><button class="btn ghost" data-act="home">Back to places</button></div></div>' +
     '</div>');
-  lake('clear');
 }
 
 function party() {
@@ -1071,10 +1107,10 @@ stage.addEventListener('click', function (e) {
   if (!el) return;
   var a = el.getAttribute('data-act').split(':');
   switch (a[0]) {
-    case 'home': if(current.indexOf('r:')===0)lake('clear'); home(); break;
+    case 'home': home(); break;
     case 'waterup': togglePump(el); break;
     case 'blocked': blockedZone(a[1]); break;
-    case 'q': if(current.indexOf('r:')===0)lake('clear'); question(a[1]); break;
+    case 'q': question(a[1]); break;
     case 'pick':
       el.classList.add('pressed');
       setTimeout(function () { result(a[1], a[2]); }, 180);
@@ -1082,7 +1118,7 @@ stage.addEventListener('click', function (e) {
     case 'pledge': pledge(); break;
     case 'promise': S.promise = a[1]; pledge(); break;
     case 'promise-go': party(); break;
-    case 'again': reset(); lake('clear'); home(); break;
+    case 'again': restartGame(); break;
   }
 });
 
@@ -1090,7 +1126,7 @@ stage.addEventListener('click', function (e) {
 var idleT = null;
 function poke() {
   clearTimeout(idleT);
-  idleT = setTimeout(function () { if (current !== 'home' || S.order.length) { reset(); lake('clear'); home(); } }, 120000);
+  idleT = setTimeout(function () { if (current !== 'home' || S.order.length) { restartGame(); } }, 120000);
 }
 stage.addEventListener('pointerdown', poke);
 

@@ -482,6 +482,12 @@ void sendState() {
   server.send(200, "application/json", body);
 }
 
+// A bloom finishes as HAB. Celebration is temporary and never stored.
+void rememberLake(int state) {
+  if (state!=PARTY && prefs.getUChar("lake",CLEAR)!=state)
+    prefs.putUChar("lake",state);
+}
+
 void handleLake() {
   String s = server.arg("state");
   String id=server.arg("id");
@@ -496,6 +502,7 @@ void handleLake() {
     return;
   }
   if (s=="bloom") {
+    rememberLake(HAB);
     lakeEffect=s;
     lakeCommand=id;
     long offset=constrain(server.arg("elapsed").toInt(),0L,3900L);
@@ -508,7 +515,7 @@ void handleLake() {
     return;
   }
   for (int i = 0; i <= PARTY; i++) {
-    if (s == LAKE_NAMES[i]) { lakeEffect=s; lakeCommand=id; setLake((Lake)i); sendState(); return; }
+    if (s == LAKE_NAMES[i]) { rememberLake(i); lakeEffect=s; lakeCommand=id; setLake((Lake)i); sendState(); return; }
   }
   server.send(400, "application/json", "{\"ok\":false,\"error\":\"state must be clear, green, verygreen, hab or party\"}");
 }
@@ -623,7 +630,10 @@ void setup() {
 
   Serial.printf("\nOcean Baby GO ready. Join Wi-Fi \"%s\" and open http://%s\n", AP_NAME, ip.toString().c_str());
   Serial.printf("Website: %u bytes (HTML)\n", (unsigned)WEB_INDEX_HTML_LEN);
-  setLake(CLEAR);
+  int savedLake=prefs.getUChar("lake",CLEAR);
+  if (savedLake>HAB) savedLake=CLEAR;
+  lakeEffect=LAKE_NAMES[savedLake];
+  setLake(savedLake);
   xTaskCreatePinnedToCore(pumpWorker,"tapo-pump",16384,nullptr,1,nullptr,0);
   if (TAPO_CONTROL_MODE == 3) {
     Serial.println("TPAP direct: manual stop only. No automatic OFF.");
