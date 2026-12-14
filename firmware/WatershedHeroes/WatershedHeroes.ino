@@ -15,6 +15,7 @@
 */
 
 #include <WiFi.h>
+#include "live_socket.h"
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Adafruit_NeoPixel.h>
@@ -332,8 +333,11 @@ String lakeFields(){
   return String(",\"effect\":\"")+lakeEffect+"\",\"command\":\""+lakeCommand+"\"";
 }
 // Serve both cached values without issuing a network request to the plug.
+String snapshotJson(){
+  return String("{\"status\":\"")+pumpStatusText()+"\",\"zones\":"+zonesJson()+lakeFields()+"}";
+}
 void sendSnapshot(){
-  String out=String("{\"status\":\"")+pumpStatusText()+"\",\"zones\":"+zonesJson()+lakeFields()+"}";
+  String out=snapshotJson();
   if(server.hasArg("missed"))
     Serial.printf("HTTP status recovery client=%u missed=%ld\n",
                   server.client().remoteIP()[3],server.arg("missed").toInt());
@@ -482,35 +486,57 @@ void sendState() {
   server.send(200, "application/json", body);
 }
 
-void handleLake() {
-  String s = server.arg("state");
-  String id=server.arg("id");
+bool applyLake(String s,String id,String after,long elapsed) {
   if (!id.length()) id=String(esp_random(),HEX);
-  if (id.length()>32 || id=="boot") {server.send(400);return;}
+  if (id.length()>32 || id=="boot") return false;
   for (unsigned i=0;i<id.length();i++) {
-    if (!isAlphaNumeric(id[i])) {server.send(400);return;}
+    if (!isAlphaNumeric(id[i])) return false;
   }
   // A lost reply must not restart a bloom or overwrite a newer player's choice.
-  if (id==lakeCommand || (server.hasArg("after") && server.arg("after")!=lakeCommand)){
-    sendState();
-    return;
+  if (id==lakeCommand || (after.length() && after!=lakeCommand)){
+    return true;
   }
   if (s=="bloom") {
     lakeEffect=s;
     lakeCommand=id;
-    long offset=constrain(server.arg("elapsed").toInt(),0L,3900L);
+    long offset=constrain(elapsed,0L,3900L);
     portENTER_CRITICAL(&lakeLock);
     bloomStart=millis()-offset;
     blooming=true;
     portEXIT_CRITICAL(&lakeLock);
     Serial.printf("Lake bloom start, queued %ld ms\n",offset);
-    sendState();
-    return;
+    return true;
   }
   for (int i = 0; i <= PARTY; i++) {
-    if (s == LAKE_NAMES[i]) { lakeEffect=s; lakeCommand=id; setLake((Lake)i); sendState(); return; }
+    if (s == LAKE_NAMES[i]) { lakeEffect=s; lakeCommand=id; setLake((Lake)i); return true; }
   }
-  server.send(400, "application/json", "{\"ok\":false,\"error\":\"state must be clear, green, verygreen, hab or party\"}");
+  return false;
+}
+
+void handleLake(){
+  if(applyLake(server.arg("state"),server.arg("id"),server.arg("after"),server.arg("elapsed").toInt()))
+    sendState();
+  else server.send(400,"application/json","{\"ok\":false}");
+}
+
+void serviceLive(){
+  if(!Live::host)return;
+  Live::Message msg;
+  if(xQueueReceive(Live::inbox,&msg,0)==pdTRUE){
+    char state[16]={},id[33]={},after[33]={},elapsed[8]={};
+    if(httpd_query_key_value(msg.query,"state",state,sizeof(state))==ESP_OK &&
+       httpd_query_key_value(msg.query,"id",id,sizeof(id))==ESP_OK && id[0]){
+      httpd_query_key_value(msg.query,"after",after,sizeof(after));
+      httpd_query_key_value(msg.query,"elapsed",elapsed,sizeof(elapsed));
+      applyLake(state,id,after,atol(elapsed));
+      Live::refresh=true;
+    }
+  }
+  static unsigned long last=0;
+  if(Live::refresh || millis()-last>=100){
+    last=millis();
+    Live::publish(snapshotJson());
+  }
 }
 
 // Tablets check for internet when they join a network. Answering "all good" stops the
@@ -629,19 +655,21 @@ void setup() {
     Serial.println("TPAP direct: manual stop only. No automatic OFF.");
   }
   lightTaskRunning=xTaskCreatePinnedToCore(lightWorker,"lake-led",4096,nullptr,2,nullptr,1)==pdPASS;
+  Serial.println(Live::begin()?"WS ready :81/live":"WS unavailable, HTTP fallback");
   Serial.printf("LED worker: %s\n",lightTaskRunning?"ready":"loop fallback");
   Serial.printf("Tapo: %s\n",pumpConfigured()?"configured":"not configured");
 }
 
 void loop() {
   dns.processNextRequest();
+  serviceLive();
   server.service();
   unsigned long now = millis();
   static unsigned long lastHealth=0;
   if (now-lastHealth>=15000) {
     lastHealth=now;
-    Serial.printf("Health AP clients=%u channel=%d STA RSSI=%d heap=%u min=%u\n",
-      WiFi.softAPgetStationNum(),WiFi.channel(),WiFi.RSSI(),ESP.getFreeHeap(),ESP.getMinFreeHeap());
+    Serial.printf("Health AP clients=%u WS=%u channel=%d STA RSSI=%d heap=%u min=%u\n",
+      WiFi.softAPgetStationNum(),Live::clients.load(),WiFi.channel(),WiFi.RSSI(),ESP.getFreeHeap(),ESP.getMinFreeHeap());
   }
   if (!lightTaskRunning && now - lastFrame >= 20) {   // 50 frames per second
     lastFrame = now;

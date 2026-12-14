@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 83606;
+const size_t WEB_INDEX_HTML_LEN = 85801;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -675,7 +675,9 @@ function applyZones(data){
 }
 var pollTimer, staleTimer, activeRequest, pendingAction, pendingLake;
 var failures=0, pollNow=false, lastSnapshot=0;
+var lastPumpState='loading';
 function renderPump(state){
+  lastPumpState=state;
   var btn=stage.querySelector('.waterup');
   if(!btn || btn.dataset.state===state)return;
   btn.dataset.state=state;
@@ -725,6 +727,70 @@ function expireSnapshot(){
   setConnected(false);
   renderPump('error');
 }
+// HTTP remains available during startup and if the socket stops responding.
+var socket=null, live=false, liveWatch, retrySocket, waitingLight, retryDelay=1000;
+function applySnapshot(data){
+    if(!data.zones || typeof data.status!=='string')throw Error('Invalid snapshot');
+    // Reconcile only our unacknowledged intent. Never replay power commands.
+    if(wantedLake && data.command && (!waitingLight || data.command===wantedLake.id)){
+      var otherPlayer=data.command!=='boot' && data.command.indexOf(lakeClient)!==0;
+      if(data.command===wantedLake.id || (otherPlayer && wantedLake.after && data.command!==wantedLake.after)){
+        wantedLake=null;
+        clearTimeout(waitingLight);waitingLight=null;
+      }else{
+        wantedLake.after=data.command;
+        pendingLake=wantedLake;
+      }
+    }
+    failures=0;
+    setConnected(true);
+    lastSnapshot=Date.now();
+    clearTimeout(staleTimer);
+    staleTimer=setTimeout(expireSnapshot,8000);
+    applyZones(data.zones);
+    var status=data.status;
+    if(status==='working'||status==='not_verified'){
+      renderPump('loading');return 500;
+    }else renderPump(status==='on'||status==='off'?status:'error');
+    return 2000;
+}
+function disconnectLive(){
+  var old=socket;
+  socket=null;live=false;
+  clearTimeout(liveWatch);clearTimeout(waitingLight);waitingLight=null;
+  clearTimeout(retrySocket);
+  if(old)old.close();
+  if(document.hidden)return;
+  requestUpdate();
+  retrySocket=setTimeout(connectLive,retryDelay);
+  retryDelay=Math.min(15000,retryDelay*2);
+}
+function connectLive(){
+  if(socket || document.hidden || !window.WebSocket || location.hostname!=='192.168.4.1')return;
+  clearTimeout(retrySocket);
+  var ws;
+  try{ws=socket=new WebSocket('ws://192.168.4.1:81/live');}
+  catch(e){disconnectLive();return;}
+  liveWatch=setTimeout(disconnectLive,4000);
+  ws.onclose=ws.onerror=function(){if(socket===ws)disconnectLive();};
+  ws.onmessage=function(event){
+    if(socket!==ws)return;
+    var data;
+    try{data=JSON.parse(event.data);}catch(e){disconnectLive();return;}
+    if(!data.zones || !data.command || typeof data.status!=='string'){disconnectLive();return;}
+    clearTimeout(liveWatch);
+    liveWatch=setTimeout(disconnectLive,6000);
+    live=true;retryDelay=1000;
+    clearTimeout(pollTimer);
+    if(activeRequest){
+      if(activeRequest.read)activeRequest.cancel();
+      else return;
+    }
+    if(pendingAction || pendingLake)return;
+    applySnapshot(data);
+    if(pendingLake)requestUpdate();
+  };
+}
 function requestUpdate(){
   clearTimeout(pollTimer);
   pollNow=true;
@@ -739,7 +805,7 @@ function runRequest(){
   if(activeRequest)return;
   var action=pendingAction, light=!action && pendingLake;
   var read=!action && !light;
-  if(read && document.hidden)return;
+  if(read && (document.hidden || live)){pollNow=false;return;}
   if(action)pendingAction=null;
   if(light)pendingLake=null;
   if(read)pollNow=false;
@@ -750,6 +816,12 @@ function runRequest(){
     if(light.sent && light.after)path+='&after='+encodeURIComponent(light.after);
     if(light.state==='bloom')path+='&elapsed='+Math.min(3900,Date.now()-light.start);
     light.sent=true;
+    if(live && socket && socket.readyState===1){
+      clearTimeout(waitingLight);
+      waitingLight=setTimeout(disconnectLive,2000);
+      try{socket.send(path.split('?')[1]);}catch(e){disconnectLive();}
+      return;
+    }
   }
   var opts={cache:'no-store'};
   if(action){
@@ -776,27 +848,7 @@ function runRequest(){
       if(wantedLake && wantedLake!==light && data.command)wantedLake.after=data.command;
       return;
     }
-    if(!data.zones || typeof data.status!=='string')throw Error('Invalid snapshot');
-    // Reconcile only our unacknowledged intent. Never replay power commands.
-    if(wantedLake && data.command){
-      var otherPlayer=data.command!=='boot' && data.command.indexOf(lakeClient)!==0;
-      if(data.command===wantedLake.id || (otherPlayer && wantedLake.after && data.command!==wantedLake.after)){
-        wantedLake=null;
-      }else{
-        wantedLake.after=data.command;
-        pendingLake=wantedLake;
-      }
-    }
-    failures=0;
-    setConnected(true);
-    lastSnapshot=Date.now();
-    clearTimeout(staleTimer);
-    staleTimer=setTimeout(expireSnapshot,8000);
-    applyZones(data.zones);
-    var status=data.status;
-    if(status==='working'||status==='not_verified'){
-      renderPump('loading');delay=500;
-    }else renderPump(status==='on'||status==='off'?status:'error');
+    delay=applySnapshot(data);
   }).catch(function(err){
     if(job.cancelled)return;
     console.warn(path,err.message);
@@ -811,19 +863,22 @@ function runRequest(){
     activeRequest=null;
     // Reconcile writes by reading. Never replay a POST after a timeout.
     if(pendingAction || pendingLake || pollNow || action)runRequest();
-    else if(!document.hidden)pollTimer=setTimeout(runRequest,delay);
+    else if(!document.hidden && !live)pollTimer=setTimeout(runRequest,delay);
   });
 }
 var wantedLake=null, lastCommand=null;
 var lakeClient=Math.random().toString(36).slice(2,12)+'x', lakeSeq=0;
 function lake(state){
   S.lake=state==='bloom'?'clear':state;
+  clearTimeout(waitingLight);waitingLight=null;
   wantedLake=pendingLake={state:state,start:Date.now(),after:lastCommand,
     id:lakeClient+(++lakeSeq).toString(36),sent:false};
   requestUpdate();
 }
 function resumeStatus(){
   if(document.hidden)return;
+  connectLive();
+  if(live)return;
   clearTimeout(staleTimer);
   lastSnapshot=0;
   renderPump('loading');
@@ -832,6 +887,7 @@ function resumeStatus(){
 }
 document.addEventListener('visibilitychange',function(){
   if(document.hidden){
+    disconnectLive();
     clearTimeout(pollTimer);
     if(activeRequest && activeRequest.read)activeRequest.cancel();
   }else resumeStatus();
@@ -921,7 +977,9 @@ function home() {
     '<div class="tiles">'+tiles+'</div>'+
     '<div class="cards">'+ZONES.map(function(z){return zoneCard(z);}).join('')+'</div>'+
     '</div>');
-  requestUpdate();
+  if(live && !activeRequest && !pendingAction && Date.now()-lastSnapshot<8000){
+    renderPump(lastPumpState);
+  }else requestUpdate();
 }
 
 function question(id) {
@@ -1096,6 +1154,7 @@ stage.addEventListener('pointerdown', poke);
 
 // Opening a second browser must not reset another player's LEDs.
 home();
+connectLive();
 
 </script>
 </body>
