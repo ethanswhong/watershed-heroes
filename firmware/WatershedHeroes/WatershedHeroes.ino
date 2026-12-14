@@ -129,6 +129,20 @@ bool pumpClientOnPrivateAP() {
 void denyPumpOutsideAP() {
   server.send(403,"application/json","{\"error\":\"Pump controls are only available over WatershedHeroes Wi-Fi\"}");
 }
+portMUX_TYPE pumpLock=portMUX_INITIALIZER_UNLOCKED;
+unsigned long requestedAt=0;
+bool queuePump(bool on) {
+  bool connected=WiFi.status()==WL_CONNECTED;
+  portENTER_CRITICAL(&pumpLock);
+  bool accepted=!on || (connected && !pumpBusy && pumpPending==-1 &&
+                        !pumpRunning && !pumpAutoOffDue);
+  if (accepted) {
+    pumpPending=on?1:0;
+    requestedAt=millis();
+  }
+  portEXIT_CRITICAL(&pumpLock);
+  return accepted;
+}
 void handlePumpCommand() {
   if (!pumpClientOnPrivateAP()) {denyPumpOutsideAP();return;}
   String action = server.arg("action");
@@ -137,12 +151,7 @@ void handlePumpCommand() {
   }
   if (!pumpConfigured()) { sendPumpStatusResponse(503); return; }
   if (action=="on" && WiFi.status()!=WL_CONNECTED) { sendPumpStatusResponse(503); return; }
-  // OFF always wins over queued ON commands.
-  if (action=="off") {
-    pumpPending=0; pumpAutoOffDue=false;
-  } else if (pumpPending!=0 && !pumpBusy) {
-    pumpPending=1;
-  }
+  if (!queuePump(action=="on")) { sendPumpStatusResponse(409); return; }
   sendPumpStatusResponse(202);
 }
 void handlePumpControl() {
@@ -151,10 +160,7 @@ void handlePumpControl() {
   if (action!="on" && action!="off") {
     server.send(400,"text/plain","Invalid action");return;
   }
-  if (pumpConfigured()) {
-    if (action=="off") {pumpPending=0;pumpAutoOffDue=false;}
-    else if (WiFi.status()==WL_CONNECTED && !pumpBusy && pumpPending!=0) pumpPending=1;
-  }
+  if (pumpConfigured()) queuePump(action=="on");
   server.sendHeader("Location","/control");
   server.sendHeader("Cache-Control","no-store");
   server.send(303,"text/plain","Returning to control");
@@ -163,60 +169,114 @@ void pumpWorker(void *unused) {
 #if TAPO_CONTROL_MODE == 3
   TpapDirect directTpap;
   bool directReady=false;
+  bool probePending=true;
 #endif
 #if WH_TAPO_LIBRARY
   TapoDevice tapo;
   bool ready=false;
 #endif
+  unsigned long retryMs=2000, reconnectAt=0;
+  bool offline=false;
   while (true) {
-    if (pumpConfigured() && WiFi.status()==WL_CONNECTED) {
-      int cmd=pumpPending;
-      if (cmd!=-1) {
-        pumpPending=-1;
-        pumpBusy=true;
-        bool success=false;
-        if (TAPO_CONTROL_MODE==2) success=bridgePumpCommand(cmd);
+    unsigned long now=millis();
+    bool connected=WiFi.status()==WL_CONNECTED;
+    if (!connected) {
+      if (!offline) {
+        Serial.println("STA offline. Pump state unknown. Check plug.");
+        pumpEverConfirmed=false;
+        reconnectAt=now+15000;
+        offline=true;
 #if TAPO_CONTROL_MODE == 3
-        else {
-          if (!directReady)
-            directReady=directTpap.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD);
-          if (directReady)
-            success=cmd==1 ? directTpap.on() : directTpap.off();
-          if (!success) {
-            directReady=false;
-            Serial.printf("TPAP direct error: %s\n",directTpap.error().c_str());
-          }
-        }
+        directReady=false;
 #endif
-#if WH_TAPO_LIBRARY
-        else if (TAPO_CONTROL_MODE==1) {
-          if (!ready) ready=tapo.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD);
-          if (ready) success=cmd==1 ? tapo.on() : tapo.off();
-          if (!success) ready=false;
-        }
-#endif
-        pumpError=!success;
-        if (success) {
-          pumpEverConfirmed=true;
-          pumpRunning=cmd==1;
-          if (cmd==1) {
-            pumpDeadline=millis()+PUMP_PULSE_MS;
-            pumpAutoOffDue=true;
-          } else pumpAutoOffDue=false;
-        } else if (cmd==1) {
-          pumpAutoOffDue=true;
-          pumpDeadline=millis()+PUMP_PULSE_MS;
-        } else {
-          pumpAutoOffDue=true;
-          pumpDeadline=millis()+5000;
-        }
-        pumpBusy=false;
-        Serial.printf("PUMP %s: %s\\n",cmd==1?"ON":"OFF",success?"acknowledged":"failed");
+      }
+      if (pumpConfigured() && (int32_t)(now-reconnectAt)>=0) {
+        WiFi.reconnect();
+        reconnectAt=now+15000;
+      }
+    } else offline=false;
+    bool enabled=pumpConfigured() && connected;
+    portENTER_CRITICAL(&pumpLock);
+    if (pumpAutoOffDue && (int32_t)(now-pumpDeadline)>=0) pumpPending=0;
+    if (pumpPending==1 && (!connected || millis()-requestedAt>2000)) {
+      pumpPending=-1;
+      pumpError=true;
+    }
+    int cmd=enabled?pumpPending:-1;
+    if (cmd!=-1) {
+      pumpBusy=true;
+      pumpPending=-1;
+    }
+    portEXIT_CRITICAL(&pumpLock);
+#if TAPO_CONTROL_MODE == 3
+    // One read-only boot check. Never delay a queued shutdown for it.
+    if (enabled && probePending) {
+      probePending=false;
+      if (cmd==-1) {
+        bool relay=false;
+        directReady=directTpap.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD) &&
+                    directTpap.readPower(relay);
+        if (!directReady)
+          Serial.printf("TPAP boot read failed: %s\n",directTpap.error().c_str());
+        else if (relay)
+          Serial.println("WARNING: relay already ON. Check pump and request OFF.");
       }
     }
-    if (pumpAutoOffDue && (int32_t)(millis()-pumpDeadline)>=0) {
-      pumpAutoOffDue=false;
-      pumpPending=0;
+#endif
+    if (cmd!=-1) {
+      bool mayHaveStarted=cmd==1;
+      unsigned long started=millis();
+      bool success=false;
+      if (TAPO_CONTROL_MODE==2) success=bridgePumpCommand(cmd);
+#if TAPO_CONTROL_MODE == 3
+      else {
+        if (!directReady)
+          directReady=directTpap.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD);
+        bool relay=false;
+        mayHaveStarted=false;
+        if (directReady && cmd==1 && directTpap.readPower(relay)) {
+          if (relay || pumpPending==0 || WiFi.status()!=WL_CONNECTED) {
+            Serial.println("ON cancelled. Requesting OFF.");
+            queuePump(false);
+          } else {
+            mayHaveStarted=true;
+            started=millis();
+            success=directTpap.on() && pumpPending!=0 &&
+                    directTpap.armShutdown(PUMP_PULSE_MS/1000);
+          }
+        } else if (directReady && cmd==0) {
+          success=directTpap.off() && directTpap.readPower(relay) && !relay;
+        }
+        if (!success) {
+          directReady=false;
+          Serial.printf("TPAP command incomplete: %s\n",
+            directTpap.error().length()?directTpap.error().c_str():"cancelled or relay still ON");
+        }
+      }
+#endif
+#if WH_TAPO_LIBRARY
+      else if (TAPO_CONTROL_MODE==1) {
+        if (!ready) ready=tapo.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD);
+        if (ready) success=cmd==1 ? tapo.on() : tapo.off();
+        if (!success) ready=false;
+      }
+#endif
+      pumpError=!success;
+      pumpEverConfirmed=success;
+      if (success) {
+        pumpRunning=cmd==1;
+        pumpAutoOffDue=pumpRunning;
+        pumpDeadline=started+PUMP_PULSE_MS;
+        retryMs=2000;
+      } else if (cmd==0 || mayHaveStarted) {
+        // A lost ON response may mean the relay is live. Never replay ON.
+        pumpAutoOffDue=true;
+        pumpDeadline=millis()+(cmd==1?0:retryMs);
+        if (cmd==0) retryMs=min(30000UL,retryMs*2);
+        Serial.println("Shutdown unconfirmed. Check plug. OFF retry pending.");
+      }
+      pumpBusy=false;
+      Serial.printf("PUMP %s: %s\n",cmd==1?"ON":"OFF",success?"confirmed":"failed");
     }
     vTaskDelay(pdMS_TO_TICKS(100));
   }
@@ -417,6 +477,7 @@ void showLights(unsigned long now) {
 // ------------------------------------ main ------------------------------------
 void setup() {
   Serial.begin(115200);
+  Serial.printf("ESP reset reason %d\n",(int)esp_reset_reason());
   strip.begin();
   strip.setBrightness(BRIGHTNESS);
   strip.show();
@@ -458,7 +519,7 @@ void setup() {
   if (TAPO_CONTROL_MODE == 3) {
     Serial.println("TPAP direct: experimental native SPAKE2+ / AES-CCM. NOT TP15-tested.");
   }
-  Serial.printf("Tapo: %s | STA: %s\n",pumpConfigured()?"configured":"not configured",TAPO_WIFI_SSID);
+  Serial.printf("Tapo: %s\n",pumpConfigured()?"configured":"not configured");
 }
 
 void loop() {

@@ -129,7 +129,8 @@ class TpapDirect {
   }
   bool postJson(const String&url,const String&payload,JsonDocument&response) {
     HTTPClient http;
-    http.setTimeout(6500);
+    http.setConnectTimeout(2500);
+    http.setTimeout(3500);
     NetworkClientSecure secure;
     if(url.startsWith("https://")) secure.setInsecure(); // TPAP authenticates payload separately
     if(!(url.startsWith("https://") ? http.begin(secure,url) : http.begin(url))){
@@ -160,7 +161,8 @@ class TpapDirect {
         (const uint8_t*)payload.c_str(),frame.data()+4,frame.data()+4+payload.length(),16)==0;
     mbedtls_ccm_free(&ctx);
     if(!ok){error_="AES-CCM encrypt failed";return false;}
-    HTTPClient http;http.setTimeout(6500);
+    HTTPClient http;http.setConnectTimeout(2500);
+    http.setTimeout(3500);
     String url=baseUrl_+"/stok="+stok_+"/ds";
     NetworkClientSecure secure;
     if(url.startsWith("https://")) secure.setInsecure();
@@ -184,7 +186,8 @@ class TpapDirect {
       }
     }
     http.end();
-    if(code!=200 || response.size()<20){error_="DS HTTP "+String(code);ready_=false;return false;}
+    if(code!=200){error_="DS HTTP "+String(code);ready_=false;return false;}
+    if(response.size()<20){error_="Incomplete DS frame";ready_=false;return false;}
     uint32_t rs=0;for(int i=0;i<4;i++)rs=(rs<<8)|response[i];
     if(rs!=s){error_="TPAP response sequence mismatch";ready_=false;return false;}
     memcpy(iv,nonce_,12);
@@ -210,6 +213,7 @@ public:
     discover["method"]="login";
     discover["params"]["sub_method"]="discover";
     String request;serializeJson(discover,request);
+    Serial.println("TPAP discover");
     if(!postJson("http://"+ip_+"/",request,discovery))return false;
     JsonVariant tpap=discovery["result"]["tpap"];
     if(tpap.isNull()){error_="TPAP not announced";return false;}
@@ -231,7 +235,9 @@ public:
     JsonDocument req;
     req["method"]="login";
     auto par=req["params"].to<JsonObject>();
-    par["sub_method"]="pake_register";par["username"]=hash;
+    par["sub_method"]="pake_register";
+    Serial.println("TPAP pake_register");
+    par["username"]=hash;
     par["user_random"]=b64(ur,32);
     par["cipher_suites"].to<JsonArray>().add(1);
     par["encryption"].to<JsonArray>().add("aes_128_ccm");
@@ -338,6 +344,7 @@ public:
     req.clear();req["method"]="login";
     auto share=req["params"].to<JsonObject>();
     share["sub_method"]="pake_share";
+    Serial.println("TPAP pake_share");
     share["user_share"]=b64(lb.data(),lb.size());
     share["user_confirm"]=b64(userMac,32);
     payload="";serializeJson(req,payload);result.clear();
@@ -349,17 +356,56 @@ public:
     }
     uint8_t diff=0;for(int i=0;i<32;i++)diff|=remoteConfirm[i]^expected[i];
     if(diff){error_="TPAP device authentication failed";return false;}
-    stok_=result["result"]["sessionId"].as<String>();
-    if(!stok_.length())stok_=result["result"]["stok"].as<String>();
-    seq_=result["result"]["start_seq"].as<uint32_t>();
-    if(!stok_.length()){error_="Missing TPAP session token";return false;}
+    // ArduinoJson serializes a missing field as "null" with as<String>().
+    const char* token=result["result"]["stok"].as<const char*>();
+    JsonVariant start=result["result"]["start_seq"];
+    if(!token || !*token || !strcmp(token,"null") || !start.is<int32_t>()){
+      error_="Invalid TPAP stok or start_seq";return false;
+    }
+    stok_=token;
+    // Preserve the signed counter's wire bits, including negative starts.
+    seq_=static_cast<uint32_t>(start.as<int32_t>());
+    Serial.println("TPAP device proof and session fields verified");
     if(!hkdf(shared,32,"tp-kdf-salt-aes128-key","tp-kdf-info-aes128-key",aesKey_,16) ||
        !hkdf(shared,32,"tp-kdf-salt-aes128-iv","tp-kdf-info-aes128-iv",nonce_,12)){
       error_="TPAP key derivation failed";return false;
     }
     ready_=true;return true;
   }
+  // Never clear an existing timer to make room for our own.
+  bool armShutdown(unsigned seconds) {
+    Serial.println("TPAP DS add_countdown_rule OFF");
+    JsonDocument cmd,out;
+    cmd["method"]="add_countdown_rule";
+    cmd["params"]["enable"]=true;
+    cmd["params"]["delay"]=seconds;
+    cmd["params"]["desired_states"]["on"]=false;
+    String payload,answer;
+    serializeJson(cmd,payload);
+    if(!postEncrypted(payload,answer))return false;
+    if(deserializeJson(out,answer) || !out["error_code"].is<int>() ||
+       out["error_code"].as<int>()!=0 || !out["result"]["id"].is<const char*>() ||
+       !*out["result"]["id"].as<const char*>()){
+      error_="Shutdown timer unconfirmed";return false;
+    }
+    Serial.println("TPAP OFF timer acknowledged");
+    return true;
+  }
+  bool readPower(bool &on) {
+    Serial.println("TPAP DS get_device_info");
+    String answer;
+    if(!postEncrypted(R"({"method":"get_device_info"})",answer))return false;
+    JsonDocument out;
+    if(deserializeJson(out,answer) || !out["error_code"].is<int>() ||
+       out["error_code"].as<int>()!=0 || !out["result"]["device_on"].is<bool>()){
+      error_="Invalid power readback";return false;
+    }
+    on=out["result"]["device_on"].as<bool>();
+    Serial.printf("TPAP relay reports %s\n",on?"ON":"OFF");
+    return true;
+  }
   bool setPower(bool on) {
+    Serial.println("TPAP DS set_device_info");
     if(!ready_){error_="No session";return false;}
     JsonDocument cmd;
     cmd["method"]="set_device_info";
@@ -368,7 +414,7 @@ public:
     if(!postEncrypted(payload,answer))return false;
     JsonDocument out;
     if(deserializeJson(out,answer)){error_="Invalid encrypted reply";return false;}
-    if(out["error_code"].as<int>()!=0){error_="Device refused command";return false;}
+    if(!out["error_code"].is<int>() || out["error_code"].as<int>()!=0){error_="Device refused command";return false;}
     return true;
   }
   bool on(){return setPower(true);}

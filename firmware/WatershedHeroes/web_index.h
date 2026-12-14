@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 59764;
+const size_t WEB_INDEX_HTML_LEN = 59918;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -473,9 +473,13 @@ function bringWaterUp(){
    function checkPump(){
      fetch('/api/pump',{cache:'no-store'}).then(function(r){return r.json();})
        .then(function(s){
-         if(s.status==='on')pumpMessage('Water is coming up! Pump will stop automatically.');
-         else if(s.status==='error'||s.status==='wifi_offline'||s.status==='not_configured')pumpMessage('Pump not ready. Ask a grown-up to use the Tapo app.');
-         else if(attempts++<12)setTimeout(checkPump,700);
+         if(s.status==='off')pumpMessage('Pump shutdown confirmed.');
+         else if(s.status==='on' && attempts++<24){
+           pumpMessage('Water is coming up! Checking for shutoff…');
+           setTimeout(checkPump,700);
+         }
+         else if(s.status==='error'||s.status==='wifi_offline'||s.status==='not_configured')pumpMessage('Pump state unknown. Ask a grown-up to check the plug now.');
+         else if(attempts++<24)setTimeout(checkPump,700);
          else pumpMessage('No pump confirmation. Ask a grown-up to check.');
        }).catch(function(){pumpMessage('Pump connection unavailable. Ask a grown-up.');});
    }
