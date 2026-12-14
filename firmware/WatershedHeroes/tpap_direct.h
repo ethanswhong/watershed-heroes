@@ -391,8 +391,8 @@ public:
     Serial.println("TPAP OFF timer acknowledged");
     return true;
   }
-  bool readPower(bool &on) {
-    Serial.println("TPAP DS get_device_info");
+  bool readPower(bool &on,bool logRead=true) {
+    if(logRead) Serial.println("TPAP DS get_device_info");
     String answer;
     if(!postEncrypted(R"({"method":"get_device_info"})",answer))return false;
     JsonDocument out;
@@ -401,7 +401,7 @@ public:
       error_="Invalid power readback";return false;
     }
     on=out["result"]["device_on"].as<bool>();
-    Serial.printf("TPAP relay reports %s\n",on?"ON":"OFF");
+    if(logRead) Serial.printf("TPAP relay reports %s\n",on?"ON":"OFF");
     return true;
   }
   bool setPower(bool on) {

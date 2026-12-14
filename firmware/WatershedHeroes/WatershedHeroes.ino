@@ -1,5 +1,5 @@
 /*
-  Watershed Heroes — ESP32 firmware
+  Ocean Baby GO — ESP32 firmware
   ---------------------------------
   * Makes its own Wi-Fi network: "WatershedHeroes" (password below).
   * Serves the touchscreen website (web_index.h, made by tools/build.py) at http://192.168.4.1
@@ -169,7 +169,7 @@ void pumpWorker(void *unused) {
 #if TAPO_CONTROL_MODE == 3
   TpapDirect directTpap;
   bool directReady=false;
-  bool probePending=true;
+  unsigned long nextRead=0, readDelay=2000;
 #endif
 #if WH_TAPO_LIBRARY
   TapoDevice tapo;
@@ -188,6 +188,7 @@ void pumpWorker(void *unused) {
         offline=true;
 #if TAPO_CONTROL_MODE == 3
         directReady=false;
+        nextRead=now;
 #endif
       }
       if (pumpConfigured() && (int32_t)(now-reconnectAt)>=0) {
@@ -209,18 +210,28 @@ void pumpWorker(void *unused) {
     }
     portEXIT_CRITICAL(&pumpLock);
 #if TAPO_CONTROL_MODE == 3
-    // One read-only boot check. Never delay a queued shutdown for it.
-    if (enabled && probePending) {
-      probePending=false;
-      if (cmd==-1) {
-        bool relay=false;
-        directReady=directTpap.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD) &&
-                    directTpap.readPower(relay);
-        if (!directReady)
-          Serial.printf("TPAP boot read failed: %s\n",directTpap.error().c_str());
-        else if (relay)
-          Serial.println("WARNING: relay already ON. Check pump and request OFF.");
+    // Poll from the worker only. Leave time for the scheduled OFF request.
+    bool nearStop=pumpAutoOffDue && (pumpError || (int32_t)(pumpDeadline-now)<4500);
+    if (enabled && cmd==-1 && !nearStop && (int32_t)(now-nextRead)>=0) {
+      bool relay=false;
+      if (!directReady) directReady=directTpap.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD);
+      if (directReady && directTpap.readPower(relay,false)) {
+        if (!pumpEverConfirmed || relay!=pumpRunning)
+          Serial.printf("TPAP relay reports %s\n",relay?"ON":"OFF");
+        // Keep a pending shutdown until OFF has been acknowledged.
+        if (!relay && pumpAutoOffDue) queuePump(false);
+        pumpRunning=relay;
+        pumpEverConfirmed=true;
+        pumpError=false;
+        readDelay=2000;
+      } else {
+        directReady=false;
+        pumpEverConfirmed=false;
+        pumpError=true;
+        Serial.printf("TPAP status failed: %s\n",directTpap.error().c_str());
+        readDelay=min(30000UL,readDelay*2);
       }
+      nextRead=millis()+readDelay;
     }
 #endif
     if (cmd!=-1) {
@@ -242,7 +253,8 @@ void pumpWorker(void *unused) {
             mayHaveStarted=true;
             started=millis();
             success=directTpap.on() && pumpPending!=0 &&
-                    directTpap.armShutdown(PUMP_PULSE_MS/1000);
+                    directTpap.armShutdown(PUMP_PULSE_MS/1000) &&
+                    directTpap.readPower(relay) && relay;
           }
         } else if (directReady && cmd==0) {
           success=directTpap.off() && directTpap.readPower(relay) && !relay;
@@ -275,6 +287,9 @@ void pumpWorker(void *unused) {
         if (cmd==0) retryMs=min(30000UL,retryMs*2);
         Serial.println("Shutdown unconfirmed. Check plug. OFF retry pending.");
       }
+#if TAPO_CONTROL_MODE == 3
+      nextRead=millis()+2000;
+#endif
       pumpBusy=false;
       Serial.printf("PUMP %s: %s\n",cmd==1?"ON":"OFF",success?"confirmed":"failed");
     }
@@ -313,7 +328,7 @@ void sendControl() {
   page += F("<!doctype html><html lang='en'><head><meta charset='utf-8'>");
   page += F("<meta name='viewport' content='width=device-width,initial-scale=1'>");
   page += F("<meta http-equiv='Cache-Control' content='no-store'>");
-  page += F("<title>Watershed Control</title><style>");
+  page += F("<title>Ocean Baby GO · Control</title><style>");
   page += F("*{box-sizing:border-box}body{font:16px system-ui,-apple-system,sans-serif;background:#f4f6f8;color:#263342;padding:20px;margin:0}");
   page += F("main{max-width:540px;margin:auto}h1{font-size:27px;margin:0}p{color:#53616e;line-height:1.5}");
   page += F(".place{background:white;border:1px solid #dbe1e6;border-radius:14px;padding:18px;margin:12px 0}");
@@ -323,7 +338,7 @@ void sendControl() {
   page += F("button.up.active{background:#dff3e7;border-color:#27885d;color:#176442}");
   page += F("button.down.active{background:#e7eaee;border-color:#8993a0;color:#3b4758}");
   page += F("small{color:#657183}a{color:#235ca5}");
-  page += F("</style></head><body><main><h1>Watershed Control</h1>");
+  page += F("</style></head><body><main><h1>Ocean Baby GO · Control</h1>");
   page += F("<p>Select whether each place is before (upstream) or after (downstream) the reservoir. Changes reach the kids' game automatically.</p>");
   for (int i = 0; i < 3; i++) {
     const bool up = (upstreamMask & (1U << i)) != 0;
@@ -512,7 +527,7 @@ void setup() {
   server.onNotFound(sendSite);
   server.begin();
 
-  Serial.printf("\nWatershed Heroes ready. Join Wi-Fi \"%s\" and open http://%s\n", AP_NAME, ip.toString().c_str());
+  Serial.printf("\nOcean Baby GO ready. Join Wi-Fi \"%s\" and open http://%s\n", AP_NAME, ip.toString().c_str());
   Serial.printf("Website: %u bytes (HTML)\n", (unsigned)WEB_INDEX_HTML_LEN);
   setLake(CLEAR);
   xTaskCreatePinnedToCore(pumpWorker,"tapo-pump",16384,nullptr,1,nullptr,0);

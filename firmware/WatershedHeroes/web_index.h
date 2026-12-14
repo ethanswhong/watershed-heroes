@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 59918;
+const size_t WEB_INDEX_HTML_LEN = 60054;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -11,7 +11,7 @@ const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#F6F3FC">
-<title>Watershed Heroes</title>
+<title>Ocean Baby GO</title>
 <meta name="claude:search" content="A touchscreen game for kids about keeping a lake healthy. Players pick a place (forest, farm or city), answer two picture questions about everyday behaviors, and watch the lake stay clear or turn green into a harmful algae bloom. Soft pastel blob characters and illustrated model scenes, ending with a Water Promise card.">
 <style>
 :root{--ink:#2E2A3B;--mute:#5B5670;--pur:#6A4CF0;--pur2:#4528B8;--bg:#F6F3FC;
@@ -80,10 +80,10 @@ h1,h2{font-weight:700}
 .card .btn{margin-top:auto}
 .card .btn.done{background:#fff;color:#5A3FD6}
 .card.downstream{--zone-opacity:.48;filter:grayscale(1);cursor:pointer}
-.waterup{height:48px;border:2px solid #99C7E5;background:#E2F4FF;color:#1F5680;border-radius:16px;padding:0 26px;font-size:19px;font-weight:800;display:flex;gap:8px;align-items:center;justify-content:center}
-.waterup:active{transform:scale(.98)}
-.waterup[disabled]{opacity:.65;cursor:wait}
-.pump-message{position:absolute;z-index:40;right:56px;top:98px;border-radius:16px;background:#24394A;color:#fff;padding:12px 18px;font-size:18px;font-weight:750;box-shadow:0 6px 18px #2234;max-width:450px}
+.btn.waterup{width:216px;height:60px;border-radius:16px;font-size:19px;font-weight:800;white-space:nowrap}
+.waterup[data-state="on"]{background:#C63950}
+.waterup:disabled{background:#E1DFEB;color:#58536A;cursor:wait;transform:none}
+.waterup[data-state="error"]{cursor:default}
 .card.downstream .btn{background:#89919C;color:#fff}
 .zone-notice{position:absolute;left:50%;bottom:35px;transform:translateX(-50%);z-index:99;background:#2E2A3B;color:white;border-radius:20px;padding:18px 28px;max-width:800px;font-size:23px;font-weight:750;text-align:center;box-shadow:0 8px 24px #3335;pointer-events:none}
 
@@ -202,7 +202,7 @@ h1,h2{font-weight:700}
 <main id="stage" aria-live="polite"></main>
 <script>
 'use strict';
-/* ============ Watershed Heroes — touchscreen site (served by the ESP32) ============
+/* ============ Ocean Baby GO — touchscreen site (served by the ESP32) ============
    One file, no network resources. Characters, places and scenes are inline SVG built below.
    The page tells the ESP32 how the lake should look:  GET /api/lake?state=clear|green|verygreen|hab|party
    Opened from a laptop without the ESP32 the calls just fail quietly, so the site still works. */
@@ -455,37 +455,48 @@ function refreshZones(){
    }
  }).catch(function(){}).then(function(){zonesBusy=false;});
 }
-function pumpMessage(message) {
- var old=stage.querySelector('.pump-message');if(old)old.remove();
- var el=document.createElement('div');el.className='pump-message';
- el.setAttribute('role','status');el.textContent=message;
- stage.appendChild(el);
- setTimeout(function(){if(el.parentNode)el.remove();},4000);
+var pumpTimer, pumpRequest=0, pumpPosting=false;
+function renderPump(state){
+  var btn=stage.querySelector('.waterup');
+  if(!btn || btn.dataset.state===state)return;
+  btn.dataset.state=state;
+  btn.disabled=state!=='off' && state!=='on';
+  btn.setAttribute('aria-busy',String(state==='loading'));
+  var icon='<svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true">';
+  if(state==='off'){
+    icon+='<path fill="#9EE6FF" d="M13 2C10 9 2 15 2 22a11 11 0 0 0 22 0C24 15 16 9 13 2Z"/>'+
+      '<path d="M7 21q0-3 3-6M29 20V5m-5 5 5-5 5 5" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+  }else if(state==='on'){
+    icon+='<rect x="6" y="6" width="24" height="24" rx="6" fill="#FFF2ED"/><path d="M11 15v-2q0-2 2-2h3" fill="none" stroke="#FFB4B1" stroke-width="3" stroke-linecap="round"/>';
+  }
+  btn.innerHTML=(btn.disabled?'':icon+'</svg>')+
+    ({off:'Bring Water Up',on:'Stop Pump',loading:'Loading...',error:'Technical error'})[state];
 }
-function bringWaterUp(){
- var btn=stage.querySelector('[data-act="waterup"]');
- if(btn)btn.disabled=true;
- pumpMessage('Asking the pump to bring water up…');
- fetch('/api/pump',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=on'})
-  .then(function(r){if(!r.ok)throw Error('Pump not ready');return r.json();})
-  .then(function(){
-   var attempts=0;
-   function checkPump(){
-     fetch('/api/pump',{cache:'no-store'}).then(function(r){return r.json();})
-       .then(function(s){
-         if(s.status==='off')pumpMessage('Pump shutdown confirmed.');
-         else if(s.status==='on' && attempts++<24){
-           pumpMessage('Water is coming up! Checking for shutoff…');
-           setTimeout(checkPump,700);
-         }
-         else if(s.status==='error'||s.status==='wifi_offline'||s.status==='not_configured')pumpMessage('Pump state unknown. Ask a grown-up to check the plug now.');
-         else if(attempts++<24)setTimeout(checkPump,700);
-         else pumpMessage('No pump confirmation. Ask a grown-up to check.');
-       }).catch(function(){pumpMessage('Pump connection unavailable. Ask a grown-up.');});
-   }
-   checkPump();
-  }).catch(function(){pumpMessage('Pump not connected yet. Ask a grown-up to use the Tapo app.');})
-  .then(function(){if(btn)btn.disabled=false;});
+function syncPump(action){
+  clearTimeout(pumpTimer);
+  if(pumpPosting)return;
+  var id=++pumpRequest;
+  pumpPosting=!!action;
+  if(action)renderPump('loading');
+  var options=action?{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+action}:{};
+  function finish(state){
+    if(id!==pumpRequest)return;
+    pumpPosting=false;
+    renderPump(state);
+    if(current==='home')pumpTimer=setTimeout(function(){syncPump();},state==='loading'?350:1000);
+  }
+  api('/api/pump',options).then(function(r){
+    if(!r.ok)throw Error();
+    return r.json();
+  }).then(function(data){
+    var status=data.status;
+    if(status==='working'||status==='not_verified')finish('loading');
+    else finish(status==='on'||status==='off'?status:'error');
+  }).catch(function(){finish('error');});
+}
+function togglePump(btn){
+  if(btn.disabled || pumpPosting)return;
+  syncPump(btn.dataset.state==='on'?'off':'on');
 }
 function blockedZone(z){
  var old=stage.querySelector('.zone-notice');if(old)old.remove();
@@ -501,10 +512,13 @@ function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 
 /* ---------- talking to the ESP32 ---------- */
-function api(path) {
+function api(path,options) {
   var ctl = window.AbortController ? new AbortController() : null;
   if (ctl) setTimeout(function () { ctl.abort(); }, 1500);
-  return fetch(path, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' });
+  options=options||{};
+  options.cache='no-store';
+  if(ctl)options.signal=ctl.signal;
+  return fetch(path,options);
 }
 function lake(state) {
   S.lake = state;
@@ -537,8 +551,7 @@ function homeComplete() {
 function homeHero() {
   return '<h1>'+(homeComplete()?'You helped every place!':'Where will you help the water today?')+'</h1>'+
     (homeComplete()?'<button class="btn wide" data-act="pledge">Make my Water Promise'+I.arrow+'</button>'
-    :'<p>Pick a place. Your choices change the real lake on the table!</p>')+
-    '<button class="waterup" data-act="waterup">💧 Bring Water Up</button>';
+    :'<p>Pick a place. Your choices change the real lake on the table!</p>');
 }
 function lakeCharacter() {
   var mood=S.lake==='hab'?'worried':(S.lake==='verygreen'?'sad':'happy');
@@ -593,14 +606,16 @@ function home() {
     return '<div class="tw"><div class="tile">'+I.plus+'</div><span class="tl">'+['1st','2nd','3rd'][i]+' place</span></div>';
   }).join('');
   show('home','<div class="home" style="position:absolute;inset:0">'+
-    '<div class="top"><div class="brand">'+I.drop+'Watershed Heroes</div>'+
+    '<div class="top"><div class="brand">'+I.drop+'Ocean Baby GO</div>'+
     '<div class="topr"><span class="conn'+(S.connected?' ok':'')+'"><i></i><span>'+(S.connected?'Model connected':'Model offline')+'</span></span>'+
-    '<div class="chip">'+homeChip()+'</div></div></div>'+
+    '<div class="chip">'+homeChip()+'</div>'+
+    '<button class="btn waterup" data-act="waterup" aria-live="polite" disabled>Loading...</button></div></div>'+
     '<div class="hero" data-complete="'+(homeComplete()?'1':'0')+'">'+homeHero()+'</div>'+
     '<div class="tiles">'+tiles+'</div>'+
     '<div class="cards">'+ZONES.map(function(z){return zoneCard(z);}).join('')+'</div>'+
     '</div>');
   ping();
+  syncPump();
 }
 
 function question(id) {
@@ -752,7 +767,7 @@ stage.addEventListener('click', function (e) {
   var a = el.getAttribute('data-act').split(':');
   switch (a[0]) {
     case 'home': home(); break;
-    case 'waterup': bringWaterUp(); break;
+    case 'waterup': togglePump(el); break;
     case 'blocked': blockedZone(a[1]); break;
     case 'q': question(a[1]); break;
     case 'pick':
