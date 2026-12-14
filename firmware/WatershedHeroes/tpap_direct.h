@@ -229,12 +229,9 @@ public:
     }
     String password=user_+"/"+pass_;
     uint8_t derived[80];
-    auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    mbedtls_md_context_t mctx;mbedtls_md_init(&mctx);
-    if(mbedtls_md_setup(&mctx,md,1)!=0){error_="PBKDF2 context";return false;}
-    int rc=mbedtls_pkcs5_pbkdf2_hmac(&mctx,(const uint8_t*)password.c_str(),password.length(),
+    int rc=mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256,
+        (const uint8_t*)password.c_str(),password.length(),
         salt.data(),salt.size(),iterations,sizeof(derived),derived);
-    mbedtls_md_free(&mctx);
     if(rc){error_="PBKDF2 failed";return false;}
     mbedtls_ecp_group g;mbedtls_ecp_group_init(&g);
     mbedtls_ecp_point M,N,r,L,prime,Z,V;
