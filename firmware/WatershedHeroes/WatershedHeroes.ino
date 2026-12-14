@@ -78,6 +78,9 @@ volatile bool pumpAutoOffDue = false;
 
 bool pumpConfigured() {
   if (!strlen(TAPO_WIFI_SSID)) return false;
+  // Direct TPAP needs authenticated SPAKE2+ and AES-CCM. No verified implementation
+  // is available in this sketch yet. Fail CLOSED rather than issuing wrong commands.
+  if (TAPO_CONTROL_MODE == 3) return false;
   if (TAPO_CONTROL_MODE == 2) return strlen(TAPO_BRIDGE_URL) && strlen(TAPO_BRIDGE_TOKEN);
   if (TAPO_CONTROL_MODE == 1) return WH_TAPO_LIBRARY && strlen(TAPO_IP) &&
     strlen(TAPO_USER) && strlen(TAPO_PASSWORD);
@@ -422,6 +425,10 @@ void setup() {
   Serial.printf("Website: %u bytes (HTML)\n", (unsigned)WEB_INDEX_HTML_LEN);
   setLake(CLEAR);
   xTaskCreatePinnedToCore(pumpWorker,"tapo-pump",16384,nullptr,1,nullptr,0);
+  if (TAPO_CONTROL_MODE == 3) {
+    Serial.println("TPAP direct mode: NOT IMPLEMENTED; pump disabled for safety.");
+    Serial.println("Requires SPAKE2+ P-256 authentication and AES-CCM session.");
+  }
   Serial.printf("Tapo: %s | STA: %s\n",pumpConfigured()?"configured":"not configured",TAPO_WIFI_SSID);
 }
 
