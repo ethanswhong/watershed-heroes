@@ -49,7 +49,7 @@ h1,h2{font-weight:700}
 .top{display:flex;justify-content:space-between;align-items:center}
 .brand{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:800}
 .topr{display:flex;align-items:center;gap:14px}
-.chip{display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:4px 20px 4px 6px;box-shadow:0 4px 14px rgba(70,50,140,.08);font-size:18px;font-weight:700}
+.chip{height:60px;display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:4px 20px 4px 6px;box-shadow:0 4px 14px rgba(70,50,140,.08);font-size:18px;font-weight:700}
 .chip b{color:#2A65A6}
 .conn{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#6E6886}
 .conn i{width:10px;height:10px;border-radius:50%;background:#C9C3D9}
@@ -78,7 +78,6 @@ h1,h2{font-weight:700}
 .btn.waterup{width:216px;height:60px;border-radius:16px;font-size:19px;font-weight:800;white-space:nowrap}
 .waterup[data-state="on"]{background:#C63950}
 .waterup:disabled{background:#E1DFEB;color:#58536A;cursor:wait;transform:none}
-.waterup[data-state="error"]{cursor:default}
 .card.downstream .btn{background:#89919C;color:#fff}
 .zone-notice{position:absolute;left:50%;bottom:35px;transform:translateX(-50%);z-index:99;background:#2E2A3B;color:white;border-radius:20px;padding:18px 28px;max-width:800px;font-size:23px;font-weight:750;text-align:center;box-shadow:0 8px 24px #3335;pointer-events:none}
 
@@ -465,7 +464,7 @@ function renderPump(state){
     icon+='<rect x="6" y="6" width="24" height="24" rx="6" fill="#FFF2ED"/><path d="M11 15v-2q0-2 2-2h3" fill="none" stroke="#FFB4B1" stroke-width="3" stroke-linecap="round"/>';
   }
   btn.innerHTML=(btn.disabled?'':icon+'</svg>')+
-    ({off:'Bring Water Up',on:'Stop Pump',loading:'Loading...',error:'Technical error'})[state];
+    ({off:'Bring Water Up',on:'Stop Pump',loading:'Loading...',error:'Loading..'})[state];
 }
 function syncPump(action){
   clearTimeout(pumpTimer);
