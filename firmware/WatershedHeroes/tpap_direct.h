@@ -318,11 +318,12 @@ public:
       addPiece(transcript,mb.data(),mb.size());addPiece(transcript,nb.data(),nb.size());
       addPiece(transcript,lb.data(),lb.size());addPiece(transcript,rb.data(),rb.size());
       addPiece(transcript,zb.data(),zb.size());addPiece(transcript,vb.data(),vb.size());
-      // JavaScript reference encodes the scalar as a variable-length big-endian byte string.
-      size_t wsz=mbedtls_mpi_size(&w0);std::vector<uint8_t> wb(wsz);
-      if(mbedtls_mpi_write_binary(&w0,wb.data(),wb.size())!=0)good=false;
-      if(good){if(wb.size()%2 && (wb[0]&128))wb.insert(wb.begin(),0);
-        addPiece(transcript,wb.data(),wb.size());
+      // Match the verified Rust tapo client: w0 is exactly 32 bytes,
+      // even when its most significant bytes happen to be zero.
+      uint8_t wb[32]={0};
+      if(mbedtls_mpi_write_binary(&w0,wb,sizeof(wb))!=0)good=false;
+      if(good){
+        addPiece(transcript,wb,sizeof(wb));
         good=digest(transcript.data(),transcript.size(),th);
       }
     }
