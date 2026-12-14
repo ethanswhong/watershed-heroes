@@ -372,25 +372,6 @@ public:
     }
     ready_=true;return true;
   }
-  // Never clear an existing timer to make room for our own.
-  bool armShutdown(unsigned seconds) {
-    Serial.println("TPAP DS add_countdown_rule OFF");
-    JsonDocument cmd,out;
-    cmd["method"]="add_countdown_rule";
-    cmd["params"]["enable"]=true;
-    cmd["params"]["delay"]=seconds;
-    cmd["params"]["desired_states"]["on"]=false;
-    String payload,answer;
-    serializeJson(cmd,payload);
-    if(!postEncrypted(payload,answer))return false;
-    if(deserializeJson(out,answer) || !out["error_code"].is<int>() ||
-       out["error_code"].as<int>()!=0 || !out["result"]["id"].is<const char*>() ||
-       !*out["result"]["id"].as<const char*>()){
-      error_="Shutdown timer unconfirmed";return false;
-    }
-    Serial.println("TPAP OFF timer acknowledged");
-    return true;
-  }
   bool readPower(bool &on,bool logRead=true) {
     if(logRead) Serial.println("TPAP DS get_device_info");
     String answer;

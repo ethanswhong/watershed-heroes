@@ -59,7 +59,6 @@ const char *AP_PASSWORD = "savethelake";   // at least 8 characters, or "" for a
 const int   LED_PIN     = 32;               // data pin of the NeoPixel strip
 const int   LED_COUNT   = 64;              // how many LEDs light the fibers
 const int   BRIGHTNESS  = 80;             // 0..255
-const unsigned long PUMP_PULSE_MS = 10000; // "Bring Water Up" requests 10 seconds, then OFF
 // -------------------------------------------------------------------------------------
 
 Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
@@ -76,8 +75,8 @@ volatile bool pumpRunning = false;
 volatile bool pumpBusy = false;
 volatile bool pumpError = false;
 volatile bool pumpEverConfirmed = false;
-volatile unsigned long pumpDeadline = 0;
-volatile bool pumpAutoOffDue = false;
+volatile unsigned long stopRetryAt = 0;
+volatile bool stopRetryPending = false;
 
 bool pumpConfigured() {
   if (!strlen(TAPO_WIFI_SSID)) return false;
@@ -115,7 +114,7 @@ void sendPumpStatusResponse(int code) {
   String body = String("{\"status\":\"") + pumpStatusText() +
     "\",\"configured\":" + (pumpConfigured()?"true":"false") +
     ",\"wifi\":" + (WiFi.status()==WL_CONNECTED?"true":"false") +
-    ",\"seconds\":" + String(PUMP_PULSE_MS/1000) + "}";
+    "}";
   server.sendHeader("Cache-Control","no-store");
   server.send(code,"application/json",body);
 }
@@ -135,7 +134,7 @@ bool queuePump(bool on) {
   bool connected=WiFi.status()==WL_CONNECTED;
   portENTER_CRITICAL(&pumpLock);
   bool accepted=!on || (connected && !pumpBusy && pumpPending==-1 &&
-                        !pumpRunning && !pumpAutoOffDue);
+                        !pumpRunning && !stopRetryPending);
   if (accepted) {
     pumpPending=on?1:0;
     requestedAt=millis();
@@ -198,7 +197,7 @@ void pumpWorker(void *unused) {
     } else offline=false;
     bool enabled=pumpConfigured() && connected;
     portENTER_CRITICAL(&pumpLock);
-    if (pumpAutoOffDue && (int32_t)(now-pumpDeadline)>=0) pumpPending=0;
+    if (stopRetryPending && (int32_t)(now-stopRetryAt)>=0) pumpPending=0;
     if (pumpPending==1 && (!connected || millis()-requestedAt>2000)) {
       pumpPending=-1;
       pumpError=true;
@@ -210,16 +209,17 @@ void pumpWorker(void *unused) {
     }
     portEXIT_CRITICAL(&pumpLock);
 #if TAPO_CONTROL_MODE == 3
-    // Poll from the worker only. Leave time for the scheduled OFF request.
-    bool nearStop=pumpAutoOffDue && (pumpError || (int32_t)(pumpDeadline-now)<4500);
-    if (enabled && cmd==-1 && !nearStop && (int32_t)(now-nextRead)>=0) {
+    // Recovery only reads the relay. Only an explicit stop may schedule OFF.
+    if (enabled && cmd==-1 && (int32_t)(now-nextRead)>=0) {
       bool relay=false;
       if (!directReady) directReady=directTpap.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD);
       if (directReady && directTpap.readPower(relay,false)) {
         if (!pumpEverConfirmed || relay!=pumpRunning)
           Serial.printf("TPAP relay reports %s\n",relay?"ON":"OFF");
-        // Keep a pending shutdown until OFF has been acknowledged.
-        if (!relay && pumpAutoOffDue) queuePump(false);
+        if (!relay && stopRetryPending) {
+          stopRetryPending=false;
+          retryMs=2000;
+        }
         pumpRunning=relay;
         pumpEverConfirmed=true;
         pumpError=false;
@@ -235,8 +235,6 @@ void pumpWorker(void *unused) {
     }
 #endif
     if (cmd!=-1) {
-      bool mayHaveStarted=cmd==1;
-      unsigned long started=millis();
       bool success=false;
       if (TAPO_CONTROL_MODE==2) success=bridgePumpCommand(cmd);
 #if TAPO_CONTROL_MODE == 3
@@ -244,17 +242,11 @@ void pumpWorker(void *unused) {
         if (!directReady)
           directReady=directTpap.begin(TAPO_IP,TAPO_USER,TAPO_PASSWORD);
         bool relay=false;
-        mayHaveStarted=false;
         if (directReady && cmd==1 && directTpap.readPower(relay)) {
-          if (relay || pumpPending==0 || WiFi.status()!=WL_CONNECTED) {
-            Serial.println("ON cancelled. Requesting OFF.");
-            queuePump(false);
-          } else {
-            mayHaveStarted=true;
-            started=millis();
-            success=directTpap.on() && pumpPending!=0 &&
-                    directTpap.armShutdown(PUMP_PULSE_MS/1000) &&
-                    directTpap.readPower(relay) && relay;
+          // ON is idempotent. Never undo an ON if its reply was lost.
+          if (relay) success=true;
+          else if (pumpPending!=0 && WiFi.status()==WL_CONNECTED) {
+            success=directTpap.on() && directTpap.readPower(relay) && relay;
           }
         } else if (directReady && cmd==0) {
           success=directTpap.off() && directTpap.readPower(relay) && !relay;
@@ -262,7 +254,7 @@ void pumpWorker(void *unused) {
         if (!success) {
           directReady=false;
           Serial.printf("TPAP command incomplete: %s\n",
-            directTpap.error().length()?directTpap.error().c_str():"cancelled or relay still ON");
+            directTpap.error().length()?directTpap.error().c_str():"cancelled or relay state mismatch");
         }
       }
 #endif
@@ -277,18 +269,17 @@ void pumpWorker(void *unused) {
       pumpEverConfirmed=success;
       if (success) {
         pumpRunning=cmd==1;
-        pumpAutoOffDue=pumpRunning;
-        pumpDeadline=started+PUMP_PULSE_MS;
+        stopRetryPending=false;
         retryMs=2000;
-      } else if (cmd==0 || mayHaveStarted) {
-        // A lost ON response may mean the relay is live. Never replay ON.
-        pumpAutoOffDue=true;
-        pumpDeadline=millis()+(cmd==1?0:retryMs);
-        if (cmd==0) retryMs=min(30000UL,retryMs*2);
+      } else if (cmd==0) {
+        stopRetryPending=true;
+        stopRetryAt=millis()+retryMs;
+        retryMs=min(30000UL,retryMs*2);
         Serial.println("Shutdown unconfirmed. Check plug. OFF retry pending.");
       }
 #if TAPO_CONTROL_MODE == 3
-      nextRead=millis()+2000;
+      readDelay=2000;
+      nextRead=millis()+(success?2000:800);
 #endif
       pumpBusy=false;
       Serial.printf("PUMP %s: %s\n",cmd==1?"ON":"OFF",success?"confirmed":"failed");
@@ -366,9 +357,9 @@ void sendControl() {
   }
   page += F("<div class='place'><div class='head'><span class='name'>Water Pump</span><small>");
   page += pumpStatusText();
-  page += F("</small></div><p>Bring water up for 10 seconds, or request an immediate stop.</p>");
+  page += F("</small></div><p>Use Stop Pump to end continuous pumping.</p>");
   page += F("<div class='opts'><form method='POST' action='/pump/control'><input type='hidden' name='action' value='on'><button class='up' type='submit'>Bring Water Up</button></form>");
-  page += F("<form method='POST' action='/pump/control'><input type='hidden' name='action' value='off'><button class='down' type='submit'>Pump OFF</button></form></div>");
+  page += F("<form method='POST' action='/pump/control'><input type='hidden' name='action' value='off'><button class='down' type='submit'>Stop Pump</button></form></div>");
   page += F("<p><small>Status is a software report, not a physical water-flow sensor. <a href='/control'>Refresh status</a></small></p></div>");
   page += F("<p><small>Settings are saved on the ESP32. This page works without JavaScript.</small></p>");
   page += F("<p><a href='/'>Open children's game</a></p></main></body></html>");
@@ -532,7 +523,7 @@ void setup() {
   setLake(CLEAR);
   xTaskCreatePinnedToCore(pumpWorker,"tapo-pump",16384,nullptr,1,nullptr,0);
   if (TAPO_CONTROL_MODE == 3) {
-    Serial.println("TPAP direct: experimental native SPAKE2+ / AES-CCM. NOT TP15-tested.");
+    Serial.println("TPAP direct: manual stop only. No automatic OFF.");
   }
   Serial.printf("Tapo: %s\n",pumpConfigured()?"configured":"not configured");
 }
