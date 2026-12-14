@@ -412,7 +412,7 @@ const RGB BASE[] = {
   { 40, 120, 255 },   // clear: calm blue
   { 90, 220, 60 },    // green: a little algae, still okay
   { 20, 170, 10 },    // very green
-  { 0, 190, 150 },    // HAB: teal cyanobacteria (flashes with warning yellow)
+  { 8, 155, 28 },     // HAB: deep green
   { 40, 120, 255 }    // party (sparkles on top)
 };
 
@@ -477,9 +477,11 @@ void showLights(unsigned long now) {
         r *= w; g *= w; bl *= w;
         break;
       }
-      case HAB: {            // warning: teal with yellow flashes, every other LED in turn
-        bool flash = ((now / 350) + i) % 2 == 0;
-        if (flash) { r = 255; g = 190; bl = 0; }
+      case HAB: {
+        // Show both bloom colors immediately, even during a short result screen.
+        const RGB rust = { 160, 45, 16 };
+        const RGB &color = ((now / 700 + i) % 2 == 0) ? b : rust;
+        r = color.r; g = color.g; bl = color.b;
         break;
       }
       case PARTY: {          // rainbow sparkle for the Water Promise
