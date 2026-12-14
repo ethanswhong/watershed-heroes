@@ -7,12 +7,12 @@
 
 // 0 = pump disabled (default); 1 = legacy KLAP (NOT for TPAP TP15);
 // 2 = Mac Python TPAP bridge (known to control plug from Python);
-// 3 = direct TPAP ESP32 development target (NOT YET IMPLEMENTED; pump disabled).
+// 3 = experimental native TPAP ESP32 (attempts actual ON/OFF; unverified TP15).
 #define TAPO_CONTROL_MODE 3
-#define TAPO_BRIDGE_URL "http://YOUR_MAC_REACHABLE_IP:8765"
-#define TAPO_BRIDGE_TOKEN "CHOOSE_A_LONG_RANDOM_SECRET"
+#define TAPO_BRIDGE_URL ""  // unused in mode 3
+#define TAPO_BRIDGE_TOKEN ""  // unused in mode 3
 
-// TP15 local IP and account credentials are needed for direct TPAP mode when implemented.
+// TP15 local IP and account credentials for experimental direct TPAP mode 3.
 // Do NOT commit the real tapo_config.h file.
 #define TAPO_IP "TP15_LOCAL_IP"
 #define TAPO_USER "TAPO_ACCOUNT_EMAIL"
