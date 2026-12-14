@@ -76,7 +76,7 @@ Settings are stored in ESP32 NVS and survive reboots. By default, all places are
 
 - `TAPO_CONTROL_MODE 0` — disabled (default if no local config).
 - `TAPO_CONTROL_MODE 1` — original experimental KLAP library; only use with verified KLAP-compatible hardware. Requires the `tapo_device.h`, `tapo_protocol.h`, `tapo_cipher.h` headers from [omegahiro/tapo-esp32](https://github.com/omegahiro/tapo-esp32).
-- `TAPO_CONTROL_MODE 3` — **experimental native TPAP**: `tpap_direct.h` implements TPAP suite 1 / AES-128-CCM SPAKE2+ and routes ON/OFF from ESP32 directly to plug. **Code has not been compiled for Feather ESP32 V2 nor tested against TP15.** The subset currently supports a simple `userpw` credential path only; it deliberately rejects `extra_crypt` variants and unsupported suites. A failed ON or OFF is possible, and it must never be treated as a safety controller.
+- `TAPO_CONTROL_MODE 3` — **experimental native TPAP**: `tpap_direct.h` implements TPAP suite 1 / AES-128-CCM SPAKE2+ and routes ON/OFF from ESP32 directly to plug. **Code has not been compiled for Feather ESP32 V2 nor tested against TP15.** The subset supports `pake:[2]` user password login and two `password_shadow` transforms (`passwd_id` 2 = SHA-1, 4 = raw), but rejects other `extra_crypt` variants, setup/default passcodes, and unsupported cipher suites. A failed ON or OFF is possible, and it must never be treated as a safety controller.
 - `TAPO_CONTROL_MODE 2` — **TPAP bridge**: ESP32 calls a small authenticated HTTP service on a Mac, which controls TP15 using the **already verified** Python `tapo` `p100()` API. No KLAP headers are needed for this mode.
 
 ### TPAP bridge setup (mode 2)
@@ -98,7 +98,7 @@ API: `GET /api/pump` reports software state; `POST /api/pump` with `action=on`/`
 
 The selected target is **native TPAP**, without Mac or Matter. The prototype now contains a complete candidate exchange path rather than a disabled scaffold:
 
-- `tpap_direct.h`: `pake_register`, P-256 SPAKE2+ computations via ESP32 mbedTLS, `pake_share`, confirmation verification, HKDF key derivation, AES-128-CCM encrypted `set_device_info` and response verification.
+- `tpap_direct.h`: TPAP `discover` (including announced HTTP/TLS port), `pake_register`, password_shadow 2/4 credential derivation, P-256 SPAKE2+ computations via ESP32 mbedTLS, `pake_share`, confirmation verification, HKDF key derivation, AES-128-CCM encrypted `set_device_info`, and sequence/tag verification.
 - `WatershedHeroes.ino`: `TAPO_CONTROL_MODE 3` uses `TpapDirect.begin()`, `on()`, and `off()` in the existing FreeRTOS pump worker. Retains 10-second automatic OFF attempts. No Mac needed.
 - `tapo_config.h` (local, Git-ignored): ESP32 school's IoT Wi-Fi SSID/password; `TAPO_CONTROL_MODE 3`; TP15 local IP; TP-Link username and password. `TAPO_BRIDGE_URL` and `TAPO_BRIDGE_TOKEN` are ignored in mode 3.
 
