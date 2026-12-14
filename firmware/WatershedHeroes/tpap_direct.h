@@ -1,0 +1,276 @@
+#pragma once
+// Experimental native TPAP (suite 1 / AES-128-CCM) for ESP32 Arduino 3.x.
+// NOT VALIDATED ON A TP15. Requires ArduinoJson >= 7.
+// Based on the published TPAP SPAKE2+ interoperability implementation:
+// https://github.com/TA2k/ioBroker.tapo (review upstream licensing).
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <vector>
+#include <mbedtls/base64.h>
+#include <mbedtls/ccm.h>
+#include <mbedtls/ecp.h>
+#include <mbedtls/md.h>
+#include <mbedtls/hkdf.h>
+#include <mbedtls/pkcs5.h>
+
+class TpapDirect {
+  String ip_, user_, pass_, stok_, error_;
+  uint8_t aesKey_[16] = {0}, nonce_[12] = {0};
+  uint32_t seq_ = 0;
+  bool ready_ = false;
+  static int rng(void *, unsigned char *b, size_t n) {
+    esp_fill_random(b, n);
+    return 0;
+  }
+  static String b64(const uint8_t *p, size_t n) {
+    size_t outlen=0;
+    std::vector<uint8_t> out((n*4)/3+16);
+    if(mbedtls_base64_encode(out.data(),out.size(),&outlen,p,n))return "";
+    return String((const char*)out.data()).substring(0,outlen);
+  }
+  static bool un64(const String &s,std::vector<uint8_t>&o) {
+    size_t n=0;
+    o.resize(s.length()*3/4+8);
+    int rc=mbedtls_base64_decode(o.data(),o.size(),&n,(const uint8_t*)s.c_str(),s.length());
+    if(rc)return false;
+    o.resize(n);return true;
+  }
+  static bool hexDecode(const char *s,std::vector<uint8_t>&v) {
+    if(strlen(s)%2)return false;
+    v.resize(strlen(s)/2);
+    for(size_t i=0;i<v.size();i++){
+      unsigned int b; if(sscanf(s+i*2,"%2x",&b)!=1)return false;v[i]=b;
+    }
+    return true;
+  }
+  static void addPiece(std::vector<uint8_t>&dst,const uint8_t *buf,size_t n) {
+    uint64_t len=n;
+    for(int i=0;i<8;i++){dst.push_back(len&255);len>>=8;}
+    if(n)dst.insert(dst.end(),buf,buf+n);
+  }
+  static bool digest(const uint8_t*data,size_t len,uint8_t*out,mbedtls_md_type_t alg=MBEDTLS_MD_SHA256) {
+    auto md=mbedtls_md_info_from_type(alg);
+    return md && mbedtls_md(md,data,len,out)==0;
+  }
+  static bool hkdf(const uint8_t*ikm,size_t ikmLen,const char*salt,const char*info,uint8_t*out,size_t n) {
+    auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    return mbedtls_hkdf(md,(const uint8_t*)salt,strlen(salt),ikm,ikmLen,(const uint8_t*)info,strlen(info),out,n)==0;
+  }
+  static bool hkdfNoSalt(const uint8_t*ikm,size_t ikmLen,const char*info,uint8_t*out,size_t n) {
+    // HKDF extract with a zero-filled salt. RFC 5869.
+    uint8_t zeros[32]={0};
+    auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    return mbedtls_hkdf(md,zeros,sizeof(zeros),ikm,ikmLen,(const uint8_t*)info,strlen(info),out,n)==0;
+  }
+  static bool hmac(const uint8_t*k,size_t kl,const uint8_t*d,size_t dl,uint8_t out[32]) {
+    auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    return mbedtls_md_hmac(md,k,kl,d,dl,out)==0;
+  }
+  bool postJson(const String&url,const String&payload,JsonDocument&response) {
+    HTTPClient http;
+    http.setTimeout(6500);
+    if(!http.begin(url)){error_="HTTP begin failed";return false;}
+    http.addHeader("Content-Type","application/json; charset=UTF-8");
+    int code=http.POST((uint8_t*)payload.c_str(),payload.length());
+    String reply=code>0?http.getString():"";
+    http.end();
+    if(code!=200){error_="HTTP "+String(code);return false;}
+    auto e=deserializeJson(response,reply);
+    if(e){error_="Invalid JSON response";return false;}
+    if(response["error_code"].as<int>()!=0){
+      error_="Device error "+String(response["error_code"].as<int>());return false;
+    }
+    return true;
+  }
+  bool postEncrypted(const String&payload,String&answer){
+    if(!ready_)return false;
+    uint32_t s=seq_++;
+    uint8_t iv[12];memcpy(iv,nonce_,12);
+    for(int i=0;i<4;i++)iv[8+i]=(s>>(24-i*8))&255;
+    std::vector<uint8_t> frame(4+payload.length()+16);
+    for(int i=0;i<4;i++)frame[i]=(s>>(24-i*8))&255;
+    mbedtls_ccm_context ctx;mbedtls_ccm_init(&ctx);
+    bool ok=mbedtls_ccm_setkey(&ctx,MBEDTLS_CIPHER_ID_AES,aesKey_,128)==0 &&
+      mbedtls_ccm_encrypt_and_tag(&ctx,payload.length(),iv,12,nullptr,0,
+        (const uint8_t*)payload.c_str(),frame.data()+4,frame.data()+4+payload.length(),16)==0;
+    mbedtls_ccm_free(&ctx);
+    if(!ok){error_="AES-CCM encrypt failed";return false;}
+    HTTPClient http;http.setTimeout(6500);
+    String url="http://"+ip_+"/stok="+stok_+"/ds";
+    if(!http.begin(url)){error_="DS HTTP begin failed";return false;}
+    http.addHeader("Content-Type","application/octet-stream");
+    int code=http.POST(frame.data(),frame.size());
+    std::vector<uint8_t> response;
+    if(code>0){
+      WiFiClient* stream=http.getStreamPtr();
+      int n=http.getSize();
+      if(n>0 && n<8192){
+        response.resize(n);
+        size_t got=0;
+        while(got<(size_t)n){
+          int k=stream->readBytes(response.data()+got,n-got);
+          if(k<=0)break;got+=k;
+        }
+        if(got!=(size_t)n)response.clear();
+      }
+    }
+    http.end();
+    if(code!=200 || response.size()<20){error_="DS HTTP "+String(code);ready_=false;return false;}
+    uint32_t rs=0;for(int i=0;i<4;i++)rs=(rs<<8)|response[i];
+    memcpy(iv,nonce_,12);
+    for(int i=0;i<4;i++)iv[8+i]=(rs>>(24-i*8))&255;
+    size_t plen=response.size()-20;
+    std::vector<uint8_t> plain(plen+1,0);
+    mbedtls_ccm_init(&ctx);
+    ok=mbedtls_ccm_setkey(&ctx,MBEDTLS_CIPHER_ID_AES,aesKey_,128)==0 &&
+      mbedtls_ccm_auth_decrypt(&ctx,plen,iv,12,nullptr,0,response.data()+4,
+             plain.data(),response.data()+4+plen,16)==0;
+    mbedtls_ccm_free(&ctx);
+    if(!ok){error_="AES-CCM authenticate failed";ready_=false;return false;}
+    answer=String((char*)plain.data());
+    return true;
+  }
+public:
+  const String& error()const{return error_;}
+  bool begin(const char*ip,const char*user,const char*pass){
+    ready_=false;error_="";ip_=ip;user_=user;pass_=pass;
+    // TPAP SPAKE2+ suite 1: SHA256, P-256, AES-128-CCM.
+    uint8_t ur[32];esp_fill_random(ur,32);
+    uint8_t uh[16];digest((const uint8_t*)"admin",5,uh,MBEDTLS_MD_MD5);
+    char hash[33];for(int i=0;i<16;i++)sprintf(hash+i*2,"%02x",uh[i]);
+    JsonDocument req;
+    req["method"]="login";
+    auto par=req["params"].to<JsonObject>();
+    par["sub_method"]="pake_register";par["username"]=hash;
+    par["user_random"]=b64(ur,32);
+    par["cipher_suites"].to<JsonArray>().add(1);
+    par["encryption"].to<JsonArray>().add("aes_128_ccm");
+    par["passcode_type"]="userpw";
+    par["stok"]=nullptr;
+    String payload;serializeJson(req,payload);
+    JsonDocument result;
+    if(!postJson("http://"+ip_+"/",payload,result))return false;
+    JsonVariant reg=result["result"];
+    if(reg["cipher_suites"].as<int>()!=1 ||
+       String(reg["encryption"].as<const char*>())!="aes_128_ccm"){
+      error_="Negotiated TPAP suite unsupported";return false;
+    }
+    std::vector<uint8_t> dr,salt,R;
+    if(!un64(reg["dev_random"].as<String>(),dr) ||
+       !un64(reg["dev_salt"].as<String>(),salt) ||
+       !un64(reg["dev_share"].as<String>(),R) ||
+       dr.size()!=32 || R.size()!=65){error_="Invalid TPAP register fields";return false;}
+    int iterations=reg["iterations"].as<int>();
+    if(iterations<=0||iterations>1000000){error_="Invalid PBKDF2 iterations";return false;}
+    // Primary TPAP userpw credential variant: username/password.
+    // Certain firmwares require extra_crypt or MAC-derived credentials.
+    if(!reg["extra_crypt"].isNull()){
+      error_="Device requires TPAP extra_crypt; not yet supported";return false;
+    }
+    String password=user_+"/"+pass_;
+    uint8_t derived[160];
+    auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    mbedtls_md_context_t mctx;mbedtls_md_init(&mctx);
+    if(mbedtls_md_setup(&mctx,md,1)!=0){error_="PBKDF2 context";return false;}
+    int rc=mbedtls_pkcs5_pbkdf2_hmac(&mctx,(const uint8_t*)password.c_str(),password.length(),
+        salt.data(),salt.size(),iterations,sizeof(derived),derived);
+    mbedtls_md_free(&mctx);
+    if(rc){error_="PBKDF2 failed";return false;}
+    mbedtls_ecp_group g;mbedtls_ecp_group_init(&g);
+    mbedtls_ecp_point M,N,r,L,prime,Z,V;
+    for(auto*p:{&M,&N,&r,&L,&prime,&Z,&V})mbedtls_ecp_point_init(p);
+    mbedtls_mpi a,b,w0,w1,x,nw0,one;
+    for(auto*p:{&a,&b,&w0,&w1,&x,&nw0,&one})mbedtls_mpi_init(p);
+    std::vector<uint8_t> mb,nb;
+    bool good=hexDecode("04886e2f97ace46e55ba9dd7242579f2993b64e16ef3dcab95afd497333d8fa12f5ff355163e43ce224e0b0e65ff02ac8e5c7be09419c785e0ca547d55a12e2d20",mb) &&
+      hexDecode("04d8bbd6c639c62937b04d997f38c3770719c629d7014d49a24b4f98baa1292b4907d60aa6bfade45008a636337f5168c64d9bd36034808cd564490b1e656edbe7",nb);
+    if(good)good=mbedtls_ecp_group_load(&g,MBEDTLS_ECP_DP_SECP256R1)==0 &&
+      mbedtls_ecp_point_read_binary(&g,&M,mb.data(),mb.size())==0 &&
+      mbedtls_ecp_point_read_binary(&g,&N,nb.data(),nb.size())==0 &&
+      mbedtls_ecp_point_read_binary(&g,&r,R.data(),R.size())==0 &&
+      mbedtls_mpi_read_binary(&a,derived,40)==0 &&
+      mbedtls_mpi_read_binary(&b,derived+80,40)==0 &&
+      mbedtls_mpi_mod_mpi(&w0,&a,&g.N)==0 &&
+      mbedtls_mpi_mod_mpi(&w1,&b,&g.N)==0 &&
+      mbedtls_mpi_lset(&one,1)==0;
+    uint8_t random[48];esp_fill_random(random,sizeof(random));
+    if(good)good=mbedtls_mpi_read_binary(&x,random,sizeof(random))==0 &&
+      mbedtls_mpi_mod_mpi(&x,&x,&g.N)==0 &&
+      mbedtls_mpi_sub_mpi(&nw0,&g.N,&w0)==0 &&
+      mbedtls_ecp_muladd(&g,&L,&x,&g.G,&w0,&M)==0 &&
+      mbedtls_ecp_muladd(&g,&prime,&one,&r,&nw0,&N)==0 &&
+      mbedtls_ecp_mul(&g,&Z,&x,&prime,rng,nullptr)==0 &&
+      mbedtls_ecp_mul(&g,&V,&w1,&prime,rng,nullptr)==0;
+    std::vector<uint8_t> lb(65),rb(65),zb(65),vb(65);
+    size_t n=0;
+    if(good)good=mbedtls_ecp_point_write_binary(&g,&L,MBEDTLS_ECP_PF_UNCOMPRESSED,&n,lb.data(),lb.size())==0 &&
+      mbedtls_ecp_point_write_binary(&g,&r,MBEDTLS_ECP_PF_UNCOMPRESSED,&n,rb.data(),rb.size())==0 &&
+      mbedtls_ecp_point_write_binary(&g,&Z,MBEDTLS_ECP_PF_UNCOMPRESSED,&n,zb.data(),zb.size())==0 &&
+      mbedtls_ecp_point_write_binary(&g,&V,MBEDTLS_ECP_PF_UNCOMPRESSED,&n,vb.data(),vb.size())==0;
+    uint8_t ch[32],th[32],userMac[32],expected[32],macKeys[64],shared[32];
+    std::vector<uint8_t> context={'P','A','K','E',' ','V','1'};
+    context.insert(context.end(),ur,ur+32);context.insert(context.end(),dr.begin(),dr.end());
+    if(good)good=digest(context.data(),context.size(),ch);
+    std::vector<uint8_t> transcript;
+    if(good){
+      addPiece(transcript,ch,32);
+      addPiece(transcript,nullptr,0);addPiece(transcript,nullptr,0);
+      addPiece(transcript,mb.data(),mb.size());addPiece(transcript,nb.data(),nb.size());
+      addPiece(transcript,lb.data(),lb.size());addPiece(transcript,rb.data(),rb.size());
+      addPiece(transcript,zb.data(),zb.size());addPiece(transcript,vb.data(),vb.size());
+      // JavaScript reference encodes the scalar as a variable-length big-endian byte string.
+      size_t wsz=mbedtls_mpi_size(&w0);std::vector<uint8_t> wb(wsz);
+      if(mbedtls_mpi_write_binary(&w0,wb.data(),wb.size())!=0)good=false;
+      if(good){if(wb.size()%2 && (wb[0]&128))wb.insert(wb.begin(),0);
+        addPiece(transcript,wb.data(),wb.size());
+        good=digest(transcript.data(),transcript.size(),th);
+      }
+    }
+    if(good)good=hkdfNoSalt(th,32,"ConfirmationKeys",macKeys,64) &&
+       hkdfNoSalt(th,32,"SharedKey",shared,32) &&
+       hmac(macKeys,32,rb.data(),rb.size(),userMac) &&
+       hmac(macKeys+32,32,lb.data(),lb.size(),expected);
+    for(auto*p:{&M,&N,&r,&L,&prime,&Z,&V})mbedtls_ecp_point_free(p);
+    for(auto*p:{&a,&b,&w0,&w1,&x,&nw0,&one})mbedtls_mpi_free(p);
+    mbedtls_ecp_group_free(&g);
+    if(!good){error_="SPAKE2+ key exchange computation failed";return false;}
+    req.clear();req["method"]="login";
+    auto share=req["params"].to<JsonObject>();
+    share["sub_method"]="pake_share";
+    share["user_share"]=b64(lb.data(),lb.size());
+    share["user_confirm"]=b64(userMac,32);
+    payload="";serializeJson(req,payload);result.clear();
+    if(!postJson("http://"+ip_+"/",payload,result))return false;
+    std::vector<uint8_t> remoteConfirm;
+    if(!un64(result["result"]["dev_confirm"].as<String>(),remoteConfirm) ||
+       remoteConfirm.size()!=32){
+      error_="Invalid TPAP device confirmation";return false;
+    }
+    uint8_t diff=0;for(int i=0;i<32;i++)diff|=remoteConfirm[i]^expected[i];
+    if(diff){error_="TPAP device authentication failed";return false;}
+    stok_=result["result"]["sessionId"].as<String>();
+    if(!stok_.length())stok_=result["result"]["stok"].as<String>();
+    seq_=result["result"]["start_seq"].as<uint32_t>();
+    if(!stok_.length()){error_="Missing TPAP session token";return false;}
+    if(!hkdf(shared,32,"tp-kdf-salt-aes128-key","tp-kdf-info-aes128-key",aesKey_,16) ||
+       !hkdf(shared,32,"tp-kdf-salt-aes128-iv","tp-kdf-info-aes128-iv",nonce_,12)){
+      error_="TPAP key derivation failed";return false;
+    }
+    ready_=true;return true;
+  }
+  bool setPower(bool on) {
+    if(!ready_){error_="No session";return false;}
+    JsonDocument cmd;
+    cmd["method"]="set_device_info";
+    cmd["params"]["device_on"]=on;
+    String payload,answer;serializeJson(cmd,payload);
+    if(!postEncrypted(payload,answer))return false;
+    JsonDocument out;
+    if(deserializeJson(out,answer)){error_="Invalid encrypted reply";return false;}
+    if(out["error_code"].as<int>()!=0){error_="Device refused command";return false;}
+    return true;
+  }
+  bool on(){return setPower(true);}
+  bool off(){return setPower(false);}
+};
