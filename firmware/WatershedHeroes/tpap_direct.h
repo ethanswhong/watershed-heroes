@@ -186,6 +186,7 @@ class TpapDirect {
     http.end();
     if(code!=200 || response.size()<20){error_="DS HTTP "+String(code);ready_=false;return false;}
     uint32_t rs=0;for(int i=0;i<4;i++)rs=(rs<<8)|response[i];
+    if(rs!=s){error_="TPAP response sequence mismatch";ready_=false;return false;}
     memcpy(iv,nonce_,12);
     for(int i=0;i<4;i++)iv[8+i]=(rs>>(24-i*8))&255;
     size_t plen=response.size()-20;
