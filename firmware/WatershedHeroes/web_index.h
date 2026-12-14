@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 80671;
+const size_t WEB_INDEX_HTML_LEN = 82220;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -660,12 +660,7 @@ var LAKE_WORDS = { clear: 'clear', green: 'a little green', verygreen: 'very gre
 /* ---------- state ---------- */
 // Manual physical placement, managed from /control on the ESP32.
 var UPSTREAM={forest:true,farm:true,city:true};
-var zonesBusy=false;
-function refreshZones(){
- if(zonesBusy)return;
- zonesBusy=true;
- api('/api/zones').then(function(r){if(!r.ok)throw Error('offline');return r.json()})
- .then(function(data){
+function applyZones(data){
    var changed=[];
    ['forest','farm','city'].forEach(function(z){
      if(typeof data[z]==='boolean'&&UPSTREAM[z]!==data[z]){
@@ -677,9 +672,9 @@ function refreshZones(){
      if(inZone&&!UPSTREAM[inZone[2]]){lake('clear');home();}
      else if(current==='home')updateHomeZones(changed);
    }
- }).catch(function(){}).then(function(){zonesBusy=false;});
 }
-var pumpTimer, pumpRequest=0, pumpPosting=false;
+var pollTimer, staleTimer, activeRequest, pendingAction, pendingLake;
+var failures=0, pollNow=false, lastSnapshot=0;
 function renderPump(state){
   var btn=stage.querySelector('.waterup');
   if(!btn || btn.dataset.state===state)return;
@@ -696,31 +691,12 @@ function renderPump(state){
   btn.innerHTML=(btn.disabled?'':icon+'</svg>')+
     ({off:'Bring Water Up',on:'Stop Pump',loading:'Loading...',error:'Loading..'})[state];
 }
-function syncPump(action){
-  clearTimeout(pumpTimer);
-  if(pumpPosting)return;
-  var id=++pumpRequest;
-  pumpPosting=!!action;
-  if(action)renderPump('loading');
-  var options=action?{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+action}:{};
-  function finish(state){
-    if(id!==pumpRequest)return;
-    pumpPosting=false;
-    renderPump(state);
-    if(current==='home')pumpTimer=setTimeout(function(){syncPump();},state==='loading'?350:1000);
-  }
-  api('/api/pump',options).then(function(r){
-    if(!r.ok)throw Error();
-    return r.json();
-  }).then(function(data){
-    var status=data.status;
-    if(status==='working'||status==='not_verified')finish('loading');
-    else finish(status==='on'||status==='off'?status:'error');
-  }).catch(function(){finish('error');});
-}
 function togglePump(btn){
-  if(btn.disabled || pumpPosting)return;
-  syncPump(btn.dataset.state==='on'?'off':'on');
+  if(btn.disabled || pendingAction || (activeRequest && activeRequest.action))return;
+  if(Date.now()-lastSnapshot>=8000){resumeStatus();return;}
+  pendingAction=btn.dataset.state==='on'?'off':'on';
+  renderPump('loading');
+  requestUpdate();
 }
 function blockedZone(z){
  var old=stage.querySelector('.zone-notice');if(old)old.remove();
@@ -736,25 +712,106 @@ function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 
 /* ---------- talking to the ESP32 ---------- */
-function api(path,options) {
-  var ctl = window.AbortController ? new AbortController() : null;
-  if (ctl) setTimeout(function () { ctl.abort(); }, 1500);
-  options=options||{};
-  options.cache='no-store';
-  if(ctl)options.signal=ctl.signal;
-  return fetch(path,options);
+function setConnected(ok){
+  S.connected=ok;
+  var el=stage.querySelector('.conn');
+  if(el){
+    el.classList.toggle('ok',ok);
+    el.lastChild.textContent=ok?'Model connected':'Model offline';
+  }
 }
-function lake(state) {
-  S.lake = state;
-  api('/api/lake?state=' + state).then(function (r) { return r.json(); }).then(function (j) { if (j && j.ok) S.connected = true; }).catch(function () {});
+function expireSnapshot(){
+  lastSnapshot=0;
+  setConnected(false);
+  renderPump('error');
 }
-function ping() {
-  api('/api/ping').then(function (r) { return r.json(); }).then(function () {
-    S.connected = true;
-    var el = document.querySelector('.conn');
-    if (el) { el.classList.add('ok'); el.lastChild.textContent = 'Model connected'; }
-  }).catch(function () {});
+function requestUpdate(){
+  clearTimeout(pollTimer);
+  pollNow=true;
+  if(activeRequest){
+    // Interrupt only a read. Never abort a power command to refresh the UI.
+    if(activeRequest.read && pendingAction)activeRequest.cancel();
+    return;
+  }
+  runRequest();
 }
+function runRequest(){
+  if(activeRequest)return;
+  var action=pendingAction, light=!action && pendingLake;
+  var read=!action && !light;
+  if(read && document.hidden)return;
+  if(action)pendingAction=null;
+  if(light)pendingLake=null;
+  if(read)pollNow=false;
+  var path=action?'/api/pump':light?'/api/lake?state='+light:'/api/status';
+  var opts={cache:'no-store'};
+  if(action){
+    opts.method='POST';
+    opts.headers={'Content-Type':'application/x-www-form-urlencoded'};
+    opts.body='action='+action;
+  }
+  var ctl=window.AbortController?new AbortController():null;
+  if(ctl)opts.signal=ctl.signal;
+  var job=activeRequest={read:read,action:action,cancel:function(){
+    job.cancelled=true;
+    if(ctl)ctl.abort();
+  }};
+  var timeout=setTimeout(function(){if(ctl)ctl.abort();},5000);
+  var delay=2000;
+  fetch(path,opts).then(function(r){
+    if(!r.ok)throw Error('HTTP '+r.status);
+    return r.json();
+  }).then(function(data){
+    if(job.cancelled || !read)return;
+    if(!data.zones || typeof data.status!=='string')throw Error('Invalid snapshot');
+    failures=0;
+    setConnected(true);
+    lastSnapshot=Date.now();
+    clearTimeout(staleTimer);
+    staleTimer=setTimeout(expireSnapshot,8000);
+    applyZones(data.zones);
+    var status=data.status;
+    if(status==='working'||status==='not_verified'){
+      renderPump('loading');delay=500;
+    }else renderPump(status==='on'||status==='off'?status:'error');
+  }).catch(function(err){
+    if(job.cancelled)return;
+    console.warn(path,err.message);
+    if(action)renderPump('error');
+    if(read){
+      failures++;
+      if(!lastSnapshot || Date.now()-lastSnapshot>=8000)expireSnapshot();
+      delay=failures===1?400:2000;
+    }
+  }).then(function(){
+    clearTimeout(timeout);
+    activeRequest=null;
+    // Reconcile writes by reading. Never replay a POST after a timeout.
+    if(pendingAction || pendingLake || pollNow || action)runRequest();
+    else if(!document.hidden)pollTimer=setTimeout(runRequest,delay);
+  });
+}
+function lake(state){
+  S.lake=state;
+  pendingLake=state;
+  requestUpdate();
+}
+function resumeStatus(){
+  if(document.hidden)return;
+  clearTimeout(staleTimer);
+  lastSnapshot=0;
+  renderPump('loading');
+  if(activeRequest && activeRequest.read)activeRequest.cancel();
+  requestUpdate();
+}
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden){
+    clearTimeout(pollTimer);
+    if(activeRequest && activeRequest.read)activeRequest.cancel();
+  }else resumeStatus();
+});
+window.addEventListener('pageshow',function(e){if(e.persisted)resumeStatus();});
+window.addEventListener('online',resumeStatus);
 
 /* ---------- screens ---------- */
 var current = null;
@@ -838,8 +895,7 @@ function home() {
     '<div class="tiles">'+tiles+'</div>'+
     '<div class="cards">'+ZONES.map(function(z){return zoneCard(z);}).join('')+'</div>'+
     '</div>');
-  ping();
-  syncPump();
+  requestUpdate();
 }
 
 function question(id) {
@@ -1014,8 +1070,7 @@ stage.addEventListener('pointerdown', poke);
 
 lake('clear');
 home();
-refreshZones();
-setInterval(refreshZones,1800);
+
 </script>
 </body>
 </html>

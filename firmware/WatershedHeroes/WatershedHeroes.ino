@@ -74,6 +74,7 @@ volatile int pumpPending = -1;  // -1 none, 0 off, 1 on
 volatile bool pumpRunning = false;
 volatile bool pumpBusy = false;
 volatile bool pumpError = false;
+volatile unsigned long relayReadAt=0;
 volatile bool pumpEverConfirmed = false;
 volatile unsigned long stopRetryAt = 0;
 volatile bool stopRetryPending = false;
@@ -108,6 +109,9 @@ const char* pumpStatusText() {
   if (pumpBusy || pumpPending != -1) return "working";
   if (pumpError) return "error";
   if (!pumpEverConfirmed) return "not_verified";
+#if TAPO_CONTROL_MODE == 3
+  if (millis()-relayReadAt>8000) return "error";
+#endif
   return pumpRunning ? "on" : "off";
 }
 void sendPumpStatusResponse(int code) {
@@ -221,6 +225,7 @@ void pumpWorker(void *unused) {
           retryMs=2000;
         }
         pumpRunning=relay;
+        relayReadAt=millis();
         pumpEverConfirmed=true;
         pumpError=false;
         readDelay=2000;
@@ -266,6 +271,7 @@ void pumpWorker(void *unused) {
       }
 #endif
       pumpError=!success;
+      if (success) relayReadAt=millis();
       pumpEverConfirmed=success;
       if (success) {
         pumpRunning=cmd==1;
@@ -288,16 +294,25 @@ void pumpWorker(void *unused) {
   }
 }
 
-void sendZones(){
+String zonesJson(){
  String out="{";
  for(int i=0;i<3;i++){
   if(i)out+=",";
   out+="\"";out+=PLACENAMES[i];out+="\":";
   out+=(upstreamMask&(1U<<i))?"true":"false";
  }
- out+="}";
+ return out+"}";
+}
+void sendZones(){
+ String out=zonesJson();
  server.sendHeader("Cache-Control","no-store");
  server.send(200,"application/json",out);
+}
+// Serve both cached values without issuing a network request to the plug.
+void sendSnapshot(){
+  String out=String("{\"status\":\"")+pumpStatusText()+"\",\"zones\":"+zonesJson()+"}";
+  server.sendHeader("Cache-Control","no-store");
+  server.send(200,"application/json",out);
 }
 void setZone(){
  String name=server.arg("zone"),side=server.arg("side");
@@ -507,6 +522,7 @@ void setup() {
   server.on("/api/zones",HTTP_POST,setZone);
   server.on("/control",HTTP_GET,sendControl);
   server.on("/control",HTTP_POST,handleControlPost);
+  server.on("/api/status",HTTP_GET,sendSnapshot);
   server.on("/api/ping", sendState);
   server.on("/api/pump", HTTP_GET, sendPumpStatus);
   server.on("/api/pump", HTTP_POST, handlePumpCommand);
