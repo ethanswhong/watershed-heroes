@@ -70,18 +70,25 @@ Settings are stored in ESP32 NVS and survive reboots. By default, all places are
 - After modifying `docs/index.html`, run `python3 tools/build.py`, then re-upload Arduino firmware.
 - The page is now stored uncompressed in flash to serve the updated game directly. This adds around 40 KB flash usage compared with gzip, but avoids filesystem setup.
 
-## TP15 pump experiment (local KLAP, not Matter)
+## TP15 pump integration — choose protocol deliberately
 
-The child home screen has **Bring Water Up**. The facilitator's **/control** page has Bring Water Up and Pump OFF. A start request aims for a **10-second pulse**, followed by an OFF request. **This is not a hardware fail-safe**: if the ESP32 resets, wireless networking fails, or the plug rejects the OFF command, power can remain ON. TP15 officially supports an **Auto-Off Timer**: enable it in the Tapo App's device settings and set a short duration appropriate to your water setup (e.g., 1 minute if offered). This is an independent backup to the 10-second ESP32 OFF request. Keep the native Tapo app as an additional manual backup.
+**Important:** The user's TP15(US) reports **TPAP**, not KLAP, in `kasa discover`. It was successfully controlled locally from a Mac using the Python `tapo` package with `ApiClient(...).p100(IP)`, including ON/OFF. The older ESP32 `tapo-esp32` library uses **KLAP**; **do not upload it expecting this TPAP plug to respond**. TPAP cannot be enabled by changing an IP address or credentials. Direct ESP32 TPAP has **not** been implemented. Current code has two explicitly selected backends:
 
-**TP15 is not tested with the ESP32 KLAP library.** The integration is conditional: without the three upstream library files or local credentials, the rest of the game still builds; the pump status is `not_configured`.
+- `TAPO_CONTROL_MODE 0` — disabled (default if no local config).
+- `TAPO_CONTROL_MODE 1` — original experimental KLAP library; only use with verified KLAP-compatible hardware. Requires the `tapo_device.h`, `tapo_protocol.h`, `tapo_cipher.h` headers from [omegahiro/tapo-esp32](https://github.com/omegahiro/tapo-esp32).
+- `TAPO_CONTROL_MODE 2` — **TPAP bridge**: ESP32 calls a small authenticated HTTP service on a Mac, which controls TP15 using the **already verified** Python `tapo` `p100()` API. No KLAP headers are needed for this mode.
 
-1. Install TP-Link **Tapo App**. Sign in/create TP-Link ID and add **TP15** to a normal 2.4 GHz Wi-Fi network; verify ON/OFF from the app with a low-risk load first. Go to **Me → Third-Party Services → Third-Party Compatibility** and enable it. Record TP15 hardware and firmware versions.
-2. Connect ESP32 to **the same network**. Avoid guest/campus Wi-Fi with client isolation. The ESP32 still creates its own `WatershedHeroes` AP (WiFi AP+STA).
-3. Determine TP15's local IP using the Tapo app/router client list. Reserve its IP in the router if possible.
-4. On Mac, verify control with `python-kasa` (supported TP15 firmware only). Local control may still fail for newer unsupported firmware/protocol variants.
-5. Copy `tapo_config.example.h` to **`tapo_config.h`** beside the .ino and fill Wi-Fi SSID/password, TP15 IP, Tapo account email/password. `tapo_config.h` is ignored by Git; do not share it or commit credentials.
-6. Download these three files from [omegahiro/tapo-esp32](https://github.com/omegahiro/tapo-esp32) into `firmware/WatershedHeroes/`: `tapo_device.h`, `tapo_protocol.h`, `tapo_cipher.h`. This project does not redistribute unlicensed upstream code.
-7. Upload `WatershedHeroes.ino` with Arduino IDE's ESP32 board package 3.x. Join `WatershedHeroes` on the iPad. Open `http://192.168.4.1/control`, inspect pump status, then tap Bring Water Up. The game has the same button.
+### TPAP bridge setup (mode 2)
 
-API: `GET /api/pump` provides software-reported state, `POST /api/pump` with `action=on` or `action=off` queues an asynchronous command. Responses 202 mean *queued*, not that hardware power is confirmed. The KLAP library returns a boolean for command success, but there is no independent flow/current sensor. Pump and switching gear must remain dry, protected by a GFCI outlet. Do not run the submersible pump dry.
+1. Keep TP15 in Tapo App on its current Berkeley-IoT Wi-Fi. On the Mac, install `python3 -m pip install --upgrade tapo`. The Mac can be on eduroam because its local TPAP control was already tested successfully.
+2. In the **same terminal session**, set `TAPO_USERNAME`, `TAPO_PASSWORD` and `TAPO_IP` to the exact values that worked with your previous `test_tapo.py`. Also set a long random `BRIDGE_TOKEN` (e.g., `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`); do not put it into GitHub.
+3. Start the Mac bridge with `python3 tools/tapo_tpap_bridge.py`. It listens on port **8765**. Keep the Mac awake and allow incoming connections in the macOS firewall if prompted. The script also requests OFF after 10 seconds, independently of the ESP32 timer.
+4. Copy `firmware/WatershedHeroes/tapo_config.example.h` to `tapo_config.h` beside the .ino file. Set `TAPO_CONTROL_MODE 2`, `TAPO_WIFI_SSID`/`TAPO_WIFI_PASSWORD` for the network the **ESP32** can join, `TAPO_BRIDGE_URL` to `http://MAC_IP_REACHABLE_FROM_ESP32:8765`, and `TAPO_BRIDGE_TOKEN` to the same secret. In mode 2 the ESP32 does **not** need the TP-Link login or plug IP.
+5. Confirm that the ESP32 can route to the Mac. This is **not guaranteed** on Berkeley's separated campus networks. ESP32 may require IoT MAC registration, and eduroam-to-IoT reachability does not necessarily imply the reverse. If campus routing blocks it, use a personal permitted Wi-Fi network with inter-client traffic allowed, or use the Tapo app manually.
+6. With the TP15 **unplugged from the pump**, upload the firmware using Arduino ESP32 3.x + Adafruit NeoPixel. Join ESP32's `WatershedHeroes` AP (password `savethelake`) on the iPad; open `http://192.168.4.1/control`. Try Bring Water Up / Pump OFF and observe TP15 LED or a safe test load. Do not use water/pump for initial tests.
+
+**Safety:** This is prototype software, not a verified hardware safety controller. Mac sleeping/crashing, Wi-Fi loss, power failures or rejected OFF commands can leave the TP15 ON, even with the app's manual controls. Configure the Tapo **built-in Auto-Off Timer** to the shortest suitable duration and use a GFCI outlet and physical/manual shutdown. Ensure the pump remains submerged. The 10-second timer is not a guarantee; the response code 202 only means queued, not switched ON. The bridge's HTTP token travels over unencrypted local HTTP, so only use it on a trusted, isolated network.
+
+**Scope of testing:** The Mac `p100()` TP15 connection and ON/OFF were confirmed by the user. The new HTTP bridge, ESP32-to-Mac route, ESP32 build and end-to-end pump timing are **not yet tested**.
+
+API: `GET /api/pump` reports software state; `POST /api/pump` with `action=on`/`off` requests switching; `/control` presents facilitator controls.
