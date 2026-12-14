@@ -120,7 +120,17 @@ void sendPumpStatusResponse(int code) {
   server.send(code,"application/json",body);
 }
 void sendPumpStatus() { sendPumpStatusResponse(200); }
+bool pumpClientOnPrivateAP() {
+  IPAddress remote=server.client().remoteIP();
+  IPAddress ap=WiFi.softAPIP();
+  return remote[0]==ap[0] && remote[1]==ap[1] &&
+         remote[2]==ap[2] && remote[3]!=0;
+}
+void denyPumpOutsideAP() {
+  server.send(403,"application/json","{\"error\":\"Pump controls are only available over WatershedHeroes Wi-Fi\"}");
+}
 void handlePumpCommand() {
+  if (!pumpClientOnPrivateAP()) {denyPumpOutsideAP();return;}
   String action = server.arg("action");
   if (action != "on" && action != "off") {
     server.send(400,"application/json","{\"error\":\"Use action=on or off\"}");return;
@@ -136,6 +146,7 @@ void handlePumpCommand() {
   sendPumpStatusResponse(202);
 }
 void handlePumpControl() {
+  if (!pumpClientOnPrivateAP()) {denyPumpOutsideAP();return;}
   String action=server.arg("action");
   if (action!="on" && action!="off") {
     server.send(400,"text/plain","Invalid action");return;
