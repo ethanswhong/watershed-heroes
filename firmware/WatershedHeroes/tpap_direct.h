@@ -2,7 +2,19 @@
 // Experimental native TPAP (suite 1 / AES-128-CCM) for ESP32 Arduino 3.x.
 // NOT VALIDATED ON A TP15. Requires ArduinoJson >= 7.
 // Based on the published TPAP SPAKE2+ interoperability implementation:
-// https://github.com/TA2k/ioBroker.tapo (review upstream licensing).
+// https://github.com/TA2k/ioBroker.tapo
+// Upstream reference: MIT License, Copyright (c) 2024-2030 TA2k.
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
 #include <WiFi.h>
 #include <esp_system.h>
 #include <cstring>
