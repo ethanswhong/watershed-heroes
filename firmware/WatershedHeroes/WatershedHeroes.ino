@@ -325,9 +325,18 @@ void sendZones(){
  server.sendHeader("Cache-Control","no-store");
  server.send(200,"application/json",out);
 }
+// Track the requested effect separately from its transient animation phase.
+String lakeEffect="clear";
+String lakeCommand="boot";
+String lakeFields(){
+  return String(",\"effect\":\"")+lakeEffect+"\",\"command\":\""+lakeCommand+"\"";
+}
 // Serve both cached values without issuing a network request to the plug.
 void sendSnapshot(){
-  String out=String("{\"status\":\"")+pumpStatusText()+"\",\"zones\":"+zonesJson()+"}";
+  String out=String("{\"status\":\"")+pumpStatusText()+"\",\"zones\":"+zonesJson()+lakeFields()+"}";
+  if(server.hasArg("missed"))
+    Serial.printf("HTTP status recovery client=%u missed=%ld\n",
+                  server.client().remoteIP()[3],server.arg("missed").toInt());
   server.sendHeader("Cache-Control","no-store");
   server.send(200,"application/json",out);
 }
@@ -467,7 +476,7 @@ void sendSite() {
 }
 
 void sendState() {
-  String body = String("{\"ok\":true,\"lake\":\"") + LAKE_NAMES[currentLake()] + "\"}";
+  String body = String("{\"ok\":true,\"lake\":\"") + LAKE_NAMES[currentLake()] + "\"" + lakeFields() + "}";
   server.sendHeader("Cache-Control", "no-store");
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.send(200, "application/json", body);
@@ -475,7 +484,20 @@ void sendState() {
 
 void handleLake() {
   String s = server.arg("state");
+  String id=server.arg("id");
+  if (!id.length()) id=String(esp_random(),HEX);
+  if (id.length()>32 || id=="boot") {server.send(400);return;}
+  for (unsigned i=0;i<id.length();i++) {
+    if (!isAlphaNumeric(id[i])) {server.send(400);return;}
+  }
+  // A lost reply must not restart a bloom or overwrite a newer player's choice.
+  if (id==lakeCommand || (server.hasArg("after") && server.arg("after")!=lakeCommand)){
+    sendState();
+    return;
+  }
   if (s=="bloom") {
+    lakeEffect=s;
+    lakeCommand=id;
     long offset=constrain(server.arg("elapsed").toInt(),0L,3900L);
     portENTER_CRITICAL(&lakeLock);
     bloomStart=millis()-offset;
@@ -486,7 +508,7 @@ void handleLake() {
     return;
   }
   for (int i = 0; i <= PARTY; i++) {
-    if (s == LAKE_NAMES[i]) { setLake((Lake)i); sendState(); return; }
+    if (s == LAKE_NAMES[i]) { lakeEffect=s; lakeCommand=id; setLake((Lake)i); sendState(); return; }
   }
   server.send(400, "application/json", "{\"ok\":false,\"error\":\"state must be clear, green, verygreen, hab or party\"}");
 }
@@ -607,6 +629,7 @@ void setup() {
     Serial.println("TPAP direct: manual stop only. No automatic OFF.");
   }
   lightTaskRunning=xTaskCreatePinnedToCore(lightWorker,"lake-led",4096,nullptr,2,nullptr,1)==pdPASS;
+  Serial.printf("LED worker: %s\n",lightTaskRunning?"ready":"loop fallback");
   Serial.printf("Tapo: %s\n",pumpConfigured()?"configured":"not configured");
 }
 

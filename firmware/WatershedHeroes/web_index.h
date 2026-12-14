@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-const size_t WEB_INDEX_HTML_LEN = 82478;
+const size_t WEB_INDEX_HTML_LEN = 83606;
 const char WEB_INDEX_HTML[] PROGMEM = R"WHWEB2026(<!doctype html>
 <html lang="en">
 <head>
@@ -743,8 +743,14 @@ function runRequest(){
   if(action)pendingAction=null;
   if(light)pendingLake=null;
   if(read)pollNow=false;
-  var path=action?'/api/pump':light?'/api/lake?state='+light:'/api/status';
-  if(light==='bloom')path+='&elapsed='+Math.min(3900,Math.round(performance.now()-bloomStart));
+  var path=action?'/api/pump':'/api/status';
+  if(read && failures)path+='?missed='+failures;
+  if(light){
+    path='/api/lake?state='+light.state+'&id='+light.id;
+    if(light.sent && light.after)path+='&after='+encodeURIComponent(light.after);
+    if(light.state==='bloom')path+='&elapsed='+Math.min(3900,Date.now()-light.start);
+    light.sent=true;
+  }
   var opts={cache:'no-store'};
   if(action){
     opts.method='POST';
@@ -763,8 +769,24 @@ function runRequest(){
     if(!r.ok)throw Error('HTTP '+r.status);
     return r.json();
   }).then(function(data){
-    if(job.cancelled || !read)return;
+    if(job.cancelled || action)return;
+    if(data.command)lastCommand=data.command;
+    if(light){
+      if(data.command===light.id && data.effect===light.state && wantedLake===light)wantedLake=null;
+      if(wantedLake && wantedLake!==light && data.command)wantedLake.after=data.command;
+      return;
+    }
     if(!data.zones || typeof data.status!=='string')throw Error('Invalid snapshot');
+    // Reconcile only our unacknowledged intent. Never replay power commands.
+    if(wantedLake && data.command){
+      var otherPlayer=data.command!=='boot' && data.command.indexOf(lakeClient)!==0;
+      if(data.command===wantedLake.id || (otherPlayer && wantedLake.after && data.command!==wantedLake.after)){
+        wantedLake=null;
+      }else{
+        wantedLake.after=data.command;
+        pendingLake=wantedLake;
+      }
+    }
     failures=0;
     setConnected(true);
     lastSnapshot=Date.now();
@@ -792,11 +814,12 @@ function runRequest(){
     else if(!document.hidden)pollTimer=setTimeout(runRequest,delay);
   });
 }
-var bloomStart=0;
+var wantedLake=null, lastCommand=null;
+var lakeClient=Math.random().toString(36).slice(2,12)+'x', lakeSeq=0;
 function lake(state){
-  if(state==='bloom')bloomStart=performance.now();
   S.lake=state==='bloom'?'clear':state;
-  pendingLake=state;
+  wantedLake=pendingLake={state:state,start:Date.now(),after:lastCommand,
+    id:lakeClient+(++lakeSeq).toString(36),sent:false};
   requestUpdate();
 }
 function resumeStatus(){
@@ -1048,10 +1071,10 @@ stage.addEventListener('click', function (e) {
   if (!el) return;
   var a = el.getAttribute('data-act').split(':');
   switch (a[0]) {
-    case 'home': home(); break;
+    case 'home': if(current.indexOf('r:')===0)lake('clear'); home(); break;
     case 'waterup': togglePump(el); break;
     case 'blocked': blockedZone(a[1]); break;
-    case 'q': question(a[1]); break;
+    case 'q': if(current.indexOf('r:')===0)lake('clear'); question(a[1]); break;
     case 'pick':
       el.classList.add('pressed');
       setTimeout(function () { result(a[1], a[2]); }, 180);
