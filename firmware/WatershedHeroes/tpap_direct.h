@@ -82,6 +82,41 @@ class TpapDirect {
     auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     return mbedtls_md_hmac(md,k,kl,d,dl,out)==0;
   }
+  static bool readP256Point(mbedtls_ecp_group &g,mbedtls_ecp_point &p,const std::vector<uint8_t>&encoded) {
+    if(encoded.size()==65 && encoded[0]==4)
+      return mbedtls_ecp_point_read_binary(&g,&p,encoded.data(),encoded.size())==0 &&
+             mbedtls_ecp_check_pubkey(&g,&p)==0;
+    if(encoded.size()!=33 || (encoded[0]!=2 && encoded[0]!=3))return false;
+    // Recover y from compressed P-256 point: y²=x³-3x+b (mod p).
+    // P-256 prime is 3 mod 4, so sqrt(a)=a^((p+1)/4) mod p.
+    mbedtls_mpi x,y,rhs,tmp,exponent,check;
+    for(auto*q:{&x,&y,&rhs,&tmp,&exponent,&check})mbedtls_mpi_init(q);
+    bool ok=mbedtls_mpi_read_binary(&x,encoded.data()+1,32)==0 &&
+      mbedtls_mpi_cmp_mpi(&x,&g.P)<0 &&
+      mbedtls_mpi_mul_mpi(&tmp,&x,&x)==0 &&
+      mbedtls_mpi_mod_mpi(&tmp,&tmp,&g.P)==0 &&
+      mbedtls_mpi_mul_mpi(&rhs,&tmp,&x)==0 &&
+      mbedtls_mpi_sub_mpi(&rhs,&rhs,&x)==0 &&
+      mbedtls_mpi_sub_mpi(&rhs,&rhs,&x)==0 &&
+      mbedtls_mpi_sub_mpi(&rhs,&rhs,&x)==0 &&
+      mbedtls_mpi_add_mpi(&rhs,&rhs,&g.B)==0 &&
+      mbedtls_mpi_mod_mpi(&rhs,&rhs,&g.P)==0 &&
+      mbedtls_mpi_add_int(&exponent,&g.P,1)==0 &&
+      mbedtls_mpi_shift_r(&exponent,2)==0 &&
+      mbedtls_mpi_exp_mod(&y,&rhs,&exponent,&g.P,nullptr)==0 &&
+      mbedtls_mpi_mul_mpi(&check,&y,&y)==0 &&
+      mbedtls_mpi_mod_mpi(&check,&check,&g.P)==0 &&
+      mbedtls_mpi_cmp_mpi(&check,&rhs)==0;
+    if(ok && mbedtls_mpi_get_bit(&y,0)!=(encoded[0]&1))
+      ok=mbedtls_mpi_sub_mpi(&y,&g.P,&y)==0;
+    uint8_t raw[65]={4};
+    if(ok)ok=mbedtls_mpi_write_binary(&x,raw+1,32)==0 &&
+                mbedtls_mpi_write_binary(&y,raw+33,32)==0 &&
+                mbedtls_ecp_point_read_binary(&g,&p,raw,sizeof(raw))==0 &&
+                mbedtls_ecp_check_pubkey(&g,&p)==0;
+    for(auto*q:{&x,&y,&rhs,&tmp,&exponent,&check})mbedtls_mpi_free(q);
+    return ok;
+  }
   bool postJson(const String&url,const String&payload,JsonDocument&response) {
     HTTPClient http;
     http.setTimeout(6500);
@@ -175,7 +210,7 @@ public:
     if(!un64(reg["dev_random"].as<String>(),dr) ||
        !un64(reg["dev_salt"].as<String>(),salt) ||
        !un64(reg["dev_share"].as<String>(),R) ||
-       dr.size()!=32 || R.size()!=65){error_="Invalid TPAP register fields";return false;}
+       dr.size()!=32 || (R.size()!=65 && R.size()!=33)){error_="Invalid TPAP register fields";return false;}
     int iterations=reg["iterations"].as<int>();
     if(iterations<=0||iterations>1000000){error_="Invalid PBKDF2 iterations";return false;}
     // Primary TPAP userpw credential variant: username/password.
@@ -203,7 +238,7 @@ public:
     if(good)good=mbedtls_ecp_group_load(&g,MBEDTLS_ECP_DP_SECP256R1)==0 &&
       mbedtls_ecp_point_read_binary(&g,&M,mb.data(),mb.size())==0 &&
       mbedtls_ecp_point_read_binary(&g,&N,nb.data(),nb.size())==0 &&
-      mbedtls_ecp_point_read_binary(&g,&r,R.data(),R.size())==0 &&
+      readP256Point(g,r,R) &&
       mbedtls_mpi_read_binary(&a,derived,40)==0 &&
       mbedtls_mpi_read_binary(&b,derived+40,40)==0 &&
       mbedtls_mpi_mod_mpi(&w0,&a,&g.N)==0 &&
