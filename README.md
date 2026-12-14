@@ -76,7 +76,7 @@ Settings are stored in ESP32 NVS and survive reboots. By default, all places are
 
 - `TAPO_CONTROL_MODE 0` — disabled (default if no local config).
 - `TAPO_CONTROL_MODE 1` — original experimental KLAP library; only use with verified KLAP-compatible hardware. Requires the `tapo_device.h`, `tapo_protocol.h`, `tapo_cipher.h` headers from [omegahiro/tapo-esp32](https://github.com/omegahiro/tapo-esp32).
-- `TAPO_CONTROL_MODE 3` — **direct TPAP development target**: intentionally disabled until a tested SPAKE2+ / AES-CCM client is implemented; no Mac dependency is intended. Setting mode 3 now will report `not_configured` and will **not** actuate a plug. This is a fail-closed placeholder, not finished support.
+- `TAPO_CONTROL_MODE 3` — **experimental native TPAP**: `tpap_direct.h` implements TPAP suite 1 / AES-128-CCM SPAKE2+ and routes ON/OFF from ESP32 directly to plug. **Code has not been compiled for Feather ESP32 V2 nor tested against TP15.** The subset currently supports a simple `userpw` credential path only; it deliberately rejects `extra_crypt` variants and unsupported suites. A failed ON or OFF is possible, and it must never be treated as a safety controller.
 - `TAPO_CONTROL_MODE 2` — **TPAP bridge**: ESP32 calls a small authenticated HTTP service on a Mac, which controls TP15 using the **already verified** Python `tapo` `p100()` API. No KLAP headers are needed for this mode.
 
 ### TPAP bridge setup (mode 2)
@@ -94,12 +94,16 @@ Settings are stored in ESP32 NVS and survive reboots. By default, all places are
 
 API: `GET /api/pump` reports software state; `POST /api/pump` with `action=on`/`off` requests switching; `/control` presents facilitator controls.
 
-## Direct ESP32 → TP15 (target architecture, work in progress)
+## Native ESP32 → TP15 (experimental prototype)
 
-The selected approach is **native TPAP** on the existing Arduino ESP32 to preserve the child-game web UI and NeoPixel loop. TP15(US) advertises `SMART.TAPOPLUG`, `encrypt_type=TPAP`, `login_version=2`. A user-verified local Mac client uses `tapo.ApiClient(...).p100(IP)` for on/off, indicating direct LAN operation is possible with an appropriate client. Do not reuse the KLAP client for this plug.
+The selected target is **native TPAP**, without Mac or Matter. The prototype now contains a complete candidate exchange path rather than a disabled scaffold:
 
-Native client implementation still needs all of: TPAP discovery/session negotiation, credential derivation, SPAKE2+ P-256 authentication, confirmation MAC verification, AES-CCM authenticated encryption with correct nonces/sequence numbers, JSON command `set_device_info` with `device_on`, session expiry/re-auth, error handling and a verifiable OFF retry path. Prefer porting from maintained reference implementations rather than designing cryptography. Before deploying, compare crypto outputs against known vectors and compile on the actual Feather ESP32 V2; the direct TPAP firmware is **not yet complete or validated**.
+- `tpap_direct.h`: `pake_register`, P-256 SPAKE2+ computations via ESP32 mbedTLS, `pake_share`, confirmation verification, HKDF key derivation, AES-128-CCM encrypted `set_device_info` and response verification.
+- `WatershedHeroes.ino`: `TAPO_CONTROL_MODE 3` uses `TpapDirect.begin()`, `on()`, and `off()` in the existing FreeRTOS pump worker. Retains 10-second automatic OFF attempts. No Mac needed.
+- `tapo_config.h` (local, Git-ignored): ESP32 school's IoT Wi-Fi SSID/password; `TAPO_CONTROL_MODE 3`; TP15 local IP; TP-Link username and password. `TAPO_BRIDGE_URL` and `TAPO_BRIDGE_TOKEN` are ignored in mode 3.
 
-The existing `/api/pump` and UI are transport-independent and should remain unchanged; integrate the TPAP transport into the `pumpWorker` only when the protocol is implemented. Built-in TP15 Auto-Off remains essential: Wi-Fi or a controller crash could leave power on.
+**Important limitations:** This is an *initial port*, not a proven controller. The TPAP reference also supports multiple cipher suites, `extra_crypt` credentials, MAC-derived passcodes and different account hashes that are not yet implemented here. On unsupported handshake the code reports the reason and does not intentionally send power-on. Actual success, compiled memory footprint, correct TP15 authentication variant and transport framing must be checked against the physical device. Requires installing `ArduinoJson` (v7) in addition to `Adafruit NeoPixel` and esp32 by Espressif 3.x. No ESP32 hardware/compiler is available to this build environment, so **no build or physical success is claimed**.
 
-The official [ESP-Matter controller](https://github.com/espressif/esp-matter/tree/main/examples/controller) is an alternative but has a much larger RAM/build integration footprint and needs Matter commissioning, so it has not been selected for this Arduino/Feather implementation.
+**Testing, without running the pump:** keep the pump UNPLUGGED from TP15. Install ArduinoJson v7, select Adafruit Feather ESP32 V2, fill local `tapo_config.h` and compile. Upload, open serial monitor at 115200, inspect connection status, and use `/control` to trigger ON followed by OFF. The plug's LED should change. Paste the *exact* compiler or `TPAP direct error:` output if a protocol branch is unsupported. Do not paste passwords or tokens.
+
+**Real pump safety:** TP15's built-in Auto-Off must be enabled, GFCI used, submersible pump kept underwater; software timeouts and Wi-Fi OFF retries do **not** guarantee de-energization. The test must be done with no motor attached until switching is verified.
