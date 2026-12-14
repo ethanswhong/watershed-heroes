@@ -25,7 +25,7 @@ class TpapDirect {
   }
   static String b64(const uint8_t *p, size_t n) {
     size_t outlen=0;
-    std::vector<uint8_t> out((n*4)/3+16);
+    std::vector<uint8_t> out((n*4)/3+16,0);
     if(mbedtls_base64_encode(out.data(),out.size(),&outlen,p,n))return "";
     return String((const char*)out.data()).substring(0,outlen);
   }
@@ -59,9 +59,9 @@ class TpapDirect {
   }
   static bool hkdfNoSalt(const uint8_t*ikm,size_t ikmLen,const char*info,uint8_t*out,size_t n) {
     // HKDF extract with a zero-filled salt. RFC 5869.
-    uint8_t zeros[32]={0};
+    uint8_t zeros[64]={0};
     auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    return mbedtls_hkdf(md,zeros,sizeof(zeros),ikm,ikmLen,(const uint8_t*)info,strlen(info),out,n)==0;
+    return mbedtls_hkdf(md,zeros,n,ikm,ikmLen,(const uint8_t*)info,strlen(info),out,n)==0;
   }
   static bool hmac(const uint8_t*k,size_t kl,const uint8_t*d,size_t dl,uint8_t out[32]) {
     auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
@@ -169,7 +169,7 @@ public:
       error_="Device requires TPAP extra_crypt; not yet supported";return false;
     }
     String password=user_+"/"+pass_;
-    uint8_t derived[160];
+    uint8_t derived[80];
     auto md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     mbedtls_md_context_t mctx;mbedtls_md_init(&mctx);
     if(mbedtls_md_setup(&mctx,md,1)!=0){error_="PBKDF2 context";return false;}
@@ -190,7 +190,7 @@ public:
       mbedtls_ecp_point_read_binary(&g,&N,nb.data(),nb.size())==0 &&
       mbedtls_ecp_point_read_binary(&g,&r,R.data(),R.size())==0 &&
       mbedtls_mpi_read_binary(&a,derived,40)==0 &&
-      mbedtls_mpi_read_binary(&b,derived+80,40)==0 &&
+      mbedtls_mpi_read_binary(&b,derived+40,40)==0 &&
       mbedtls_mpi_mod_mpi(&w0,&a,&g.N)==0 &&
       mbedtls_mpi_mod_mpi(&w1,&b,&g.N)==0 &&
       mbedtls_mpi_lset(&one,1)==0;
