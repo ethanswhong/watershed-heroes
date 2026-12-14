@@ -4,6 +4,9 @@
 // Based on the published TPAP SPAKE2+ interoperability implementation:
 // https://github.com/TA2k/ioBroker.tapo (review upstream licensing).
 #include <WiFi.h>
+#include <esp_system.h>
+#include <cstring>
+#include <cstdio>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <vector>
@@ -103,7 +106,7 @@ class TpapDirect {
     int code=http.POST(frame.data(),frame.size());
     std::vector<uint8_t> response;
     if(code>0){
-      WiFiClient* stream=http.getStreamPtr();
+      auto* stream=http.getStreamPtr();
       int n=http.getSize();
       if(n>0 && n<8192){
         response.resize(n);
