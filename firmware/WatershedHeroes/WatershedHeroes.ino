@@ -62,7 +62,24 @@ const int   BRIGHTNESS  = 80;             // 0..255
 // -------------------------------------------------------------------------------------
 
 Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
-WebServer server(80);
+// Core 3.3.3 normally reserves the only HTTP slot for up to five seconds
+// even when a browser has opened a socket without sending any request.
+class ExhibitServer : public WebServer {
+public:
+  using WebServer::WebServer;
+  void service() {
+    if (_currentStatus==HC_WAIT_READ && millis()-_statusChange>=600 &&
+        !_currentClient.available() && _server.hasClient()) {
+      Serial.printf("HTTP idle slot released after %lu ms\n",millis()-_statusChange);
+      _currentClient.stop();
+      _currentStatus=HC_NONE;
+    }
+    unsigned long start=millis();
+    handleClient();
+    if (millis()-start>250) Serial.printf("HTTP busy %lu ms\n",millis()-start);
+  }
+};
+ExhibitServer server(80);
 DNSServer dns;
 Preferences prefs;
 uint8_t upstreamMask=7; // all upstream until configured
@@ -399,7 +416,11 @@ void handleControlPost() {
 }
 
 enum Lake { CLEAR, GREEN, VERYGREEN, HAB, PARTY };
-Lake lake = CLEAR;
+portMUX_TYPE lakeLock=portMUX_INITIALIZER_UNLOCKED;
+int lakeTarget=CLEAR;
+unsigned long bloomStart=0;
+bool blooming=false;
+bool lightTaskRunning=false;
 const char *LAKE_NAMES[] = { "clear", "green", "verygreen", "hab", "party" };
 
 // Colors fade smoothly from the old state to the new one.
@@ -419,8 +440,24 @@ const RGB BASE[] = {
 // Use int in the function signature: Arduino's automatic prototype generator
 // may otherwise place setLake(Lake) before the Lake enum definition.
 void setLake(int l) {
-  lake = (Lake)l;
+  portENTER_CRITICAL(&lakeLock);
+  blooming=false;
+  lakeTarget=l;
+  portEXIT_CRITICAL(&lakeLock);
   Serial.printf("lake -> %s\n", LAKE_NAMES[l]);
+}
+
+// Same phase boundaries as the result screen. No per-phase HTTP requests.
+int currentLake() {
+  portENTER_CRITICAL(&lakeLock);
+  if (blooming) {
+    unsigned long elapsed=millis()-bloomStart;
+    lakeTarget=elapsed<1300?CLEAR:elapsed<2600?GREEN:elapsed<3900?VERYGREEN:HAB;
+    if (lakeTarget==HAB) blooming=false;
+  }
+  int state=lakeTarget;
+  portEXIT_CRITICAL(&lakeLock);
+  return state;
 }
 
 // ------------------------------------ web ------------------------------------
@@ -430,7 +467,7 @@ void sendSite() {
 }
 
 void sendState() {
-  String body = String("{\"ok\":true,\"lake\":\"") + LAKE_NAMES[lake] + "\"}";
+  String body = String("{\"ok\":true,\"lake\":\"") + LAKE_NAMES[currentLake()] + "\"}";
   server.sendHeader("Cache-Control", "no-store");
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.send(200, "application/json", body);
@@ -438,6 +475,16 @@ void sendState() {
 
 void handleLake() {
   String s = server.arg("state");
+  if (s=="bloom") {
+    long offset=constrain(server.arg("elapsed").toInt(),0L,3900L);
+    portENTER_CRITICAL(&lakeLock);
+    bloomStart=millis()-offset;
+    blooming=true;
+    portEXIT_CRITICAL(&lakeLock);
+    Serial.printf("Lake bloom start, queued %ld ms\n",offset);
+    sendState();
+    return;
+  }
   for (int i = 0; i <= PARTY; i++) {
     if (s == LAKE_NAMES[i]) { setLake((Lake)i); sendState(); return; }
   }
@@ -451,9 +498,10 @@ void android204() { server.send(204, "text/plain", ""); }
 
 // ------------------------------------ lights ------------------------------------
 void showLights(unsigned long now) {
+  int lake=currentLake();
   const RGB &b = BASE[lake];
-  // ease toward the target color (about 1.5 s for a full change)
-  float k = 0.04f;
+  // Settle into each algae color well inside its 1.3 s window.
+  float k = (lake==GREEN || lake==VERYGREEN) ? 0.18f : 0.04f;
   cur[0] += (b.r - cur[0]) * k;
   cur[1] += (b.g - cur[1]) * k;
   cur[2] += (b.b - cur[2]) * k;
@@ -497,6 +545,13 @@ void showLights(unsigned long now) {
   strip.show();
 }
 
+void lightWorker(void*) {
+  for (;;) {
+    showLights(millis());
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+
 // ------------------------------------ main ------------------------------------
 void setup() {
   Serial.begin(115200);
@@ -507,6 +562,14 @@ void setup() {
 
   prefs.begin("watershed",false);
   upstreamMask=prefs.getUChar("zones",7)&7;
+  WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info){
+    if (event==ARDUINO_EVENT_WIFI_AP_STADISCONNECTED)
+      Serial.printf("AP client left aid=%u reason=%u\n",info.wifi_ap_stadisconnected.aid,info.wifi_ap_stadisconnected.reason);
+    if (event==ARDUINO_EVENT_WIFI_AP_STACONNECTED)
+      Serial.printf("AP client joined aid=%u\n",info.wifi_ap_staconnected.aid);
+    if (event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
+      Serial.printf("STA disconnected reason=%u\n",info.wifi_sta_disconnected.reason);
+  });
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_NAME, AP_PASSWORD);
   if (strlen(TAPO_WIFI_SSID) > 0) {
@@ -543,14 +606,21 @@ void setup() {
   if (TAPO_CONTROL_MODE == 3) {
     Serial.println("TPAP direct: manual stop only. No automatic OFF.");
   }
+  lightTaskRunning=xTaskCreatePinnedToCore(lightWorker,"lake-led",4096,nullptr,2,nullptr,1)==pdPASS;
   Serial.printf("Tapo: %s\n",pumpConfigured()?"configured":"not configured");
 }
 
 void loop() {
   dns.processNextRequest();
-  server.handleClient();
+  server.service();
   unsigned long now = millis();
-  if (now - lastFrame >= 20) {   // 50 frames per second
+  static unsigned long lastHealth=0;
+  if (now-lastHealth>=15000) {
+    lastHealth=now;
+    Serial.printf("Health AP clients=%u channel=%d STA RSSI=%d heap=%u min=%u\n",
+      WiFi.softAPgetStationNum(),WiFi.channel(),WiFi.RSSI(),ESP.getFreeHeap(),ESP.getMinFreeHeap());
+  }
+  if (!lightTaskRunning && now - lastFrame >= 20) {   // 50 frames per second
     lastFrame = now;
     showLights(now);
   }

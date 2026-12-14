@@ -725,7 +725,7 @@ function requestUpdate(){
   pollNow=true;
   if(activeRequest){
     // Interrupt only a read. Never abort a power command to refresh the UI.
-    if(activeRequest.read && pendingAction)activeRequest.cancel();
+    if(activeRequest.read && (pendingAction || pendingLake))activeRequest.cancel();
     return;
   }
   runRequest();
@@ -739,6 +739,7 @@ function runRequest(){
   if(light)pendingLake=null;
   if(read)pollNow=false;
   var path=action?'/api/pump':light?'/api/lake?state='+light:'/api/status';
+  if(light==='bloom')path+='&elapsed='+Math.min(3900,Math.round(performance.now()-bloomStart));
   var opts={cache:'no-store'};
   if(action){
     opts.method='POST';
@@ -786,8 +787,10 @@ function runRequest(){
     else if(!document.hidden)pollTimer=setTimeout(runRequest,delay);
   });
 }
+var bloomStart=0;
 function lake(state){
-  S.lake=state;
+  if(state==='bloom')bloomStart=performance.now();
+  S.lake=state==='bloom'?'clear':state;
   pendingLake=state;
   requestUpdate();
 }
@@ -977,12 +980,12 @@ function result(id, outcome) {
         '<div class="acts">' + acts + '</div></div></div>' +
     '</div>');
   if (hab) {
-    lake('clear');
+    lake('bloom');
     var root = stage.querySelector('.res'), cellEls = stage.querySelectorAll('.cell');
     var step = function (n, st) {
       root.classList.add('p' + n);
       for (var i = 0; i < cellEls.length; i++) cellEls[i].classList.toggle('sel', i === Math.min(n, 2));
-      lake(st);
+      S.lake=st;
     };
     later(function () { step(1, 'green'); }, 1300);
     later(function () { step(2, 'verygreen'); }, 2600);
@@ -1063,7 +1066,7 @@ function poke() {
 }
 stage.addEventListener('pointerdown', poke);
 
-lake('clear');
+// Opening a second browser must not reset another player's LEDs.
 home();
 
 </script>
