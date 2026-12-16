@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#F6F3FC">
-<title>Watershed Heroes</title>
+<title>Ocean Baby GO</title>
 <meta name="claude:search" content="A touchscreen game for kids about keeping a lake healthy. Players pick a place (forest, farm or city), answer two picture questions about everyday behaviors, and watch the lake stay clear or turn green into a harmful algae bloom. Soft pastel blob characters and illustrated model scenes, ending with a Water Promise card.">
 <style>
 :root{--ink:#2E2A3B;--mute:#5B5670;--pur:#6A4CF0;--pur2:#4528B8;--bg:#F6F3FC;
@@ -49,7 +49,7 @@ h1,h2{font-weight:700}
 .top{display:flex;justify-content:space-between;align-items:center}
 .brand{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:800}
 .topr{display:flex;align-items:center;gap:14px}
-.chip{display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:4px 20px 4px 6px;box-shadow:0 4px 14px rgba(70,50,140,.08);font-size:18px;font-weight:700}
+.chip{height:60px;display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:4px 20px 4px 6px;box-shadow:0 4px 14px rgba(70,50,140,.08);font-size:18px;font-weight:700}
 .chip b{color:#2A65A6}
 .conn{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#6E6886}
 .conn i{width:10px;height:10px;border-radius:50%;background:#C9C3D9}
@@ -65,12 +65,21 @@ h1,h2{font-weight:700}
 .tl{font-size:16px;font-weight:700;color:#6E6886;margin-top:20px}
 .tile.on+.tick+.tl{color:var(--ink);font-weight:800}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;flex:1}
-.card{border-radius:32px;padding:18px 24px 24px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.card{--zone-opacity:1;border-radius:32px;padding:18px 24px 24px;display:flex;flex-direction:column;align-items:center;gap:4px;opacity:var(--zone-opacity)}
+.card.zone-swap-out{opacity:0!important;transition:opacity .18s ease}
+.card.zone-swap-in{animation:zone-dissolve .26s ease both}
+@keyframes zone-dissolve{from{opacity:0}to{opacity:var(--zone-opacity)}}
 .card h2{font-size:32px}
 .card .s{font-size:18px;font-weight:800}
 .card .m{font-size:15px;margin-bottom:10px;font-weight:600}
 .card .btn{margin-top:auto}
 .card .btn.done{background:#fff;color:#5A3FD6}
+.card.downstream{--zone-opacity:.48;filter:grayscale(1);cursor:pointer}
+.btn.waterup{width:216px;height:60px;border-radius:16px;font-size:19px;font-weight:800;white-space:nowrap}
+.waterup[data-state="on"]{background:#C63950}
+.waterup:disabled{background:#E1DFEB;color:#58536A;cursor:wait;transform:none}
+.card.downstream .btn{background:#89919C;color:#fff}
+.zone-notice{position:absolute;left:50%;bottom:35px;transform:translateX(-50%);z-index:99;background:#2E2A3B;color:white;border-radius:20px;padding:18px 28px;max-width:800px;font-size:23px;font-weight:750;text-align:center;box-shadow:0 8px 24px #3335;pointer-events:none}
 
 /* question */
 .q{padding:28px 56px 32px;display:flex;flex-direction:column;gap:20px}
@@ -95,9 +104,20 @@ h1,h2{font-weight:700}
 .opt{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#fff;border:3px solid #E3DCF2;border-radius:32px;box-shadow:0 8px 24px rgba(70,50,140,.08);transition:transform .15s,border-color .15s}
 .opt:active,.opt.pressed{transform:scale(.97);border-color:var(--pur)}
 .letter{position:absolute;top:18px;left:20px;width:44px;height:44px;border-radius:50%;background:#EEE9FD;color:#5A3FD6;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center}
-.art{position:relative;width:300px;height:200px}
-.art .gnd{left:20px;right:20px}
-.art .row{position:absolute;left:0;right:0;bottom:14px;display:flex;align-items:flex-end;justify-content:center;gap:4px}
+.art{width:420px;height:204px}
+.art svg{display:block;overflow:visible}
+.swing{animation:swing 1.4s ease-in-out infinite}
+@keyframes swing{50%{transform:rotate(var(--r,8deg))}}
+.drop{animation:drop 1.1s linear infinite}
+@keyframes drop{0%{transform:translate(0,0);opacity:0}12%,80%{opacity:1}100%{transform:translate(0,var(--dy,30px));opacity:0}}
+.drift{animation:drift 3s linear infinite}
+@keyframes drift{0%{transform:translate(0,0);opacity:0}15%,80%{opacity:1}100%{transform:translate(var(--dx,40px),0);opacity:0}}
+.bobw{animation:bobw 2.4s ease-in-out infinite}
+@keyframes bobw{50%{transform:translateY(-3px)}}
+.stink{animation:stink 2.1s ease-out infinite}
+@keyframes stink{0%{transform:translateY(4px);opacity:0}30%{opacity:.8}100%{transform:translateY(-14px);opacity:0}}
+.dash{animation:dash 1s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-20}}
 .opt h2{font-size:34px;text-align:center}
 .opt p{font-size:19px;color:var(--mute);text-align:center}
 .hint{display:flex;justify-content:center;align-items:center;gap:10px;font-size:18px;font-weight:700;color:var(--mute)}
@@ -187,7 +207,7 @@ h1,h2{font-weight:700}
 <main id="stage" aria-live="polite"></main>
 <script>
 'use strict';
-/* ============ Watershed Heroes — touchscreen site (served by the ESP32) ============
+/* ============ Ocean Baby GO — touchscreen site (served by the ESP32) ============
    One file, no network resources. Characters, places and scenes are inline SVG built below.
    The page tells the ESP32 how the lake should look:  GET /api/lake?state=clear|green|verygreen|hab|party
    Opened from a laptop without the ESP32 the calls just fail quietly, so the site still works. */
@@ -354,6 +374,220 @@ function model(z, size) {
   return '<svg width="' + size + '" height="' + Math.round(size * 0.75) + '" viewBox="0 0 280 210" aria-hidden="true">' + PED + MODEL[z] + '</svg>';
 }
 
+/* ---------- action pictures for the answer cards (viewBox 300 x 200, feet stand on y = 184) ---------- */
+var INK = '#2E2A3B';
+function g(x, y, inner, extra) { return '<g transform="translate(' + x + ' ' + y + ')' + (extra ? ' ' + extra : '') + '">' + inner + '</g>'; }
+function kid(o) {
+  var sk = o.skin || '#F2C9A0', sh = o.shirt || '#8FB3D9', pa = o.pants || '#5B5670', hr = o.hair || '#5A3A2A';
+  var legs = o.walk
+    ? '<path d="M-5 -34L-13 -5M5 -34L11 -5" stroke="' + pa + '" stroke-width="8" stroke-linecap="round"/><ellipse cx="-15" cy="-2.5" rx="6" ry="3.5" fill="#3E3A4F"/><ellipse cx="13" cy="-2.5" rx="6" ry="3.5" fill="#3E3A4F"/>'
+    : '<path d="M-5 -34L-6 -5M5 -34L6 -5" stroke="' + pa + '" stroke-width="8" stroke-linecap="round"/><ellipse cx="-8" cy="-2.5" rx="6" ry="3.5" fill="#3E3A4F"/><ellipse cx="8" cy="-2.5" rx="6" ry="3.5" fill="#3E3A4F"/>';
+  function arm(side, a, hold, swing) {
+    return '<g transform="translate(' + (side * 11) + ' -61)"><g' + (swing ? ' class="swing" style="--r:' + swing + 'deg"' : '') + '><g transform="rotate(' + a + ')">' +
+      '<path d="M0 0V9" stroke="' + sh + '" stroke-width="8.5" stroke-linecap="round"/><path d="M0 9V25" stroke="' + sk + '" stroke-width="6" stroke-linecap="round"/><circle cy="27" r="4.3" fill="' + sk + '"/>' +
+      (hold ? '<g transform="translate(0 27) rotate(' + (-a) + ')">' + hold + '</g>' : '') + '</g></g></g>';
+  }
+  var hat = o.hat ? '<ellipse cy="-91" rx="23" ry="5" fill="#F2D27A"/><path d="M-12 -92Q-12 -105 0 -105Q12 -105 12 -92Z" fill="#F2D27A"/><path d="M-12 -95H12" stroke="#E0A84F" stroke-width="3"/>' : '';
+  return g(o.x, o.y, legs +
+    '<path d="M-13 -35L-12 -60Q-12 -66 -6 -66H6Q12 -66 12 -60L13 -35Q0 -31 -13 -35Z" fill="' + sh + '"/>' +
+    arm(-1, o.armL === undefined ? 12 : o.armL, o.holdL, o.swingL) + arm(1, o.armR === undefined ? -12 : o.armR, o.holdR, o.swingR) +
+    (o.bun ? '<circle cx="13" cy="-93" r="6.5" fill="' + hr + '"/>' : '') +
+    '<circle cy="-80" r="15" fill="' + sk + '"/>' +
+    '<path d="M-15.5 -79C-16 -93 -8 -97.5 0 -97.5C9 -97.5 16 -92 15.5 -79C12 -86 6 -88.5 -2 -88.5C-8 -87 -12 -84.5 -15.5 -79Z" fill="' + hr + '"/>' + hat +
+    '<circle cx="-5.2" cy="-79" r="2" fill="' + INK + '"/><circle cx="5.2" cy="-79" r="2" fill="' + INK + '"/>' +
+    '<path d="M-4.5 -73.5Q0 -69 4.5 -73.5" fill="none" stroke="' + INK + '" stroke-width="1.8" stroke-linecap="round"/>' +
+    '<ellipse cx="-9.5" cy="-74.5" rx="3" ry="2" fill="#FF7F9A" opacity=".4"/><ellipse cx="9.5" cy="-74.5" rx="3" ry="2" fill="#FF7F9A" opacity=".4"/>',
+    o.s ? 'scale(' + o.s + ')' : '');
+}
+function dog(x, y) {
+  var c = '#E9B98C', d = '#C98F5E';
+  return g(x, y,
+    '<g transform="translate(-20 -27)"><g class="swing" style="--r:-18deg;animation-duration:.45s"><path d="M0 0Q-10 -5 -10 -16" fill="none" stroke="' + c + '" stroke-width="4.5" stroke-linecap="round"/></g></g>' +
+    '<path d="M-15 -16V-2M-8 -16V-2M9 -16V-2M15 -16V-2" stroke="' + c + '" stroke-width="5.5" stroke-linecap="round"/>' +
+    '<ellipse cy="-24" rx="22" ry="11" fill="' + c + '"/><ellipse cx="-6" cy="-28" rx="8" ry="5" fill="' + d + '"/>' +
+    '<path d="M14 -28L21 -42" stroke="' + c + '" stroke-width="12" stroke-linecap="round"/><path d="M13 -35L23 -34" stroke="#E86A6A" stroke-width="3.2" stroke-linecap="round"/>' +
+    '<circle cx="24" cy="-46" r="10.5" fill="' + c + '"/><ellipse cx="32.5" cy="-42.5" rx="7" ry="5" fill="#F6DCC0"/><circle cx="38.5" cy="-44.5" r="2.4" fill="' + INK + '"/>' +
+    '<ellipse cx="17" cy="-44" rx="4" ry="8.5" fill="' + d + '" transform="rotate(16 17 -44)"/><circle cx="26.5" cy="-49" r="1.9" fill="' + INK + '"/>');
+}
+function cow(x, y, s, head) {
+  var w = '#F5F0E8', k = '#4A4558';
+  return g(x, y,
+    '<path d="M-44 -56Q-54 -46 -50 -28" fill="none" stroke="#E2D8C8" stroke-width="3" stroke-linecap="round"/><ellipse cx="-50" cy="-26" rx="3" ry="5" fill="' + k + '"/>' +
+    '<path d="M-34 -30V-4M-24 -30V-4M16 -30V-4M26 -30V-4" stroke="' + w + '" stroke-width="8" stroke-linecap="round"/>' +
+    '<path d="M-38 -2H-30M-28 -2H-20M12 -2H20M22 -2H30" stroke="' + k + '" stroke-width="4" stroke-linecap="round"/>' +
+    '<rect x="-46" y="-64" width="84" height="40" rx="18" fill="' + w + '"/>' +
+    '<path d="M-30 -64Q-20 -56 -26 -46Q-36 -40 -41 -50Q-44 -60 -36 -63Z" fill="' + k + '"/><ellipse cx="6" cy="-42" rx="10" ry="7" fill="' + k + '"/><ellipse cx="22" cy="-57" rx="6" ry="4" fill="' + k + '"/>' +
+    '<ellipse cx="-4" cy="-23" rx="8" ry="5" fill="#F4B6C4"/>' +
+    '<g transform="translate(32 -52)"><g class="swing" style="--r:6deg;animation-duration:1.8s"><g transform="rotate(' + head + ')">' +
+      '<path d="M-8 -10L12 -8L14 10L-6 14Z" fill="' + w + '"/>' +
+      '<path d="M13 -11Q13 -20 19 -21" fill="none" stroke="#D9C9A8" stroke-width="3" stroke-linecap="round"/>' +
+      '<ellipse cx="8" cy="-10" rx="7.5" ry="3.4" fill="#E2D8C8" transform="rotate(-25 8 -10)"/>' +
+      '<rect x="9" y="-12" width="22" height="22" rx="10" fill="' + w + '"/>' +
+      '<ellipse cx="28" cy="6" rx="9" ry="7" fill="#F4C6CF"/><circle cx="27" cy="5" r="1.3" fill="' + INK + '"/><circle cx="32" cy="7" r="1.3" fill="' + INK + '"/>' +
+      '<circle cx="19" cy="-3" r="2.2" fill="' + INK + '"/>' +
+    '</g></g></g>', 'scale(' + s + ')');
+}
+function bin(x, y, o) {
+  var c = o.color, d = o.dark;
+  var lid = o.open
+    ? '<ellipse cy="-44" rx="17" ry="4.5" fill="' + d + '"/>' + (o.inside || '') + '<g transform="translate(19 -47) rotate(70)"><rect x="-40" y="-4" width="40" height="7" rx="3.5" fill="' + d + '"/></g>'
+    : '<rect x="-20" y="-50" width="40" height="7" rx="3.5" fill="' + d + '"/><rect x="-5" y="-54" width="10" height="5" rx="2" fill="' + d + '"/>';
+  var icon = o.icon === 'leaf'
+    ? '<path d="M-7 -14Q-9 -30 8 -32Q10 -16 -7 -14Z" fill="#fff"/><path d="M-6 -15L4 -26" stroke="' + c + '" stroke-width="1.8" stroke-linecap="round"/>'
+    : '<path d="M-7 -34V-10M0 -34V-10M7 -34V-10" stroke="' + d + '" stroke-width="2.5" stroke-linecap="round"/>';
+  return g(x, y, lid + '<path d="M-17 -44H17L14 -2Q13.5 0 11 0H-11Q-13.5 0 -14 -2Z" fill="' + c + '"/>' + icon +
+    (o.label ? '<text y="-4" text-anchor="middle" font-size="5" font-weight="800" fill="#fff">' + o.label + '</text>' : ''), o.s ? 'scale(' + o.s + ')' : '');
+}
+function poop(x, y, s) {
+  return g(x, y, '<ellipse cy="-4" rx="11" ry="5" fill="#8A5A3C"/><ellipse cy="-10" rx="8" ry="4.5" fill="#9A6A48"/><ellipse cx="1" cy="-15" rx="5" ry="3.5" fill="#8A5A3C"/><path d="M1 -18Q4 -21 2 -24" fill="none" stroke="#8A5A3C" stroke-width="3" stroke-linecap="round"/><ellipse cx="-4" cy="-11" rx="2.5" ry="1.3" fill="#fff" opacity=".4"/>', 'scale(' + (s || 1) + ')');
+}
+function wrapper(x, y, r, c) {
+  return g(x, y, '<path d="M-10 -5L-6 -3L-2 -6L3 -3L7 -6L10 -4L9 5L5 3L0 6L-5 3L-9 5Z" fill="' + (c || '#F28DB2') + '"/><path d="M-5 0H5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>', 'rotate(' + (r || 0) + ')');
+}
+function core(x, y, r) {
+  return g(x, y, '<path d="M-5 -8Q-1 -4 -2.5 0Q-1 4 -5 8H5Q1 4 2.5 0Q1 -4 5 -8Z" fill="#FFF3D6"/><path d="M-6 -8.5H6M-6 8.5H6" stroke="#E86A6A" stroke-width="3.2" stroke-linecap="round"/><path d="M0 -9V-13" stroke="#7A5A3A" stroke-width="1.6" stroke-linecap="round"/>', 'rotate(' + (r || 0) + ')');
+}
+var LEAFC = ['#F4A261', '#E9C46A', '#E76F51', '#D98E4A'];
+function leaf(x, y, r, c) {
+  return g(x, y, '<path d="M0 -7Q7 -2 0 7Q-7 -2 0 -7Z" fill="' + c + '"/><path d="M0 -5V5" stroke="#fff" stroke-width="1" opacity=".5"/>', 'rotate(' + r + ')');
+}
+function leafPile(cx, y, n, w) {
+  var s = '<path d="M' + (cx - w / 2 - 4) + ' ' + y + 'Q' + cx + ' ' + (y - 22) + ' ' + (cx + w / 2 + 4) + ' ' + y + 'Z" fill="#E9A15F"/>';
+  for (var i = 0; i < n; i++) s += leaf(cx - w / 2 + 4 + (i * 37 % (w - 8)), y - 3 - (i * 11 % 14), i * 47 % 180, LEAFC[i % 4]);
+  return s;
+}
+function sack(x, y, o) {
+  var w = o.w || 32, h = o.h || 44, hw = w / 2, hh = h / 2;
+  return g(x, y,
+    '<path d="M' + (-hw) + ' ' + (-hh + 5) + 'Q0 ' + (-hh - 3) + ' ' + hw + ' ' + (-hh + 5) + 'L' + (hw + 2) + ' ' + (hh - 4) + 'Q0 ' + (hh + 3) + ' ' + (-hw - 2) + ' ' + (hh - 4) + 'Z" fill="#F4E7CF"/>' +
+    (o.open ? '<ellipse cy="' + (-hh + 2) + '" rx="' + (hw - 1) + '" ry="3.5" fill="#C9B48E"/>' : '<path d="M' + (-hw + 3) + ' ' + (-hh + 3) + 'Q0 ' + (-hh + 7) + ' ' + (hw - 3) + ' ' + (-hh + 3) + '" fill="none" stroke="#D9C7A6" stroke-width="2"/>') +
+    '<rect x="' + (-hw + 3) + '" y="-8" width="' + (w - 6) + '" height="16" rx="3" fill="#F28DB2"/>' +
+    '<text y="-1.5" text-anchor="middle" font-size="5.5" font-weight="800" fill="#fff">' + o.l1 + '</text><text y="5.5" text-anchor="middle" font-size="5.5" font-weight="800" fill="#fff">FOOD</text>',
+    'rotate(' + (o.rot || 0) + ')');
+}
+function corn(x, y, h, cls) {
+  var c = -h * 0.62;
+  return '<g class="sway ' + (cls || '') + '">' + g(x, y,
+    '<path d="M0 0V' + (-h) + '" stroke="#5FAE5A" stroke-width="4" stroke-linecap="round"/>' +
+    '<path d="M0 -14Q-18 -24 -25 -12Q-12 -18 0 -10Z" fill="#7CC466"/><path d="M0 -30Q18 -42 26 -28Q12 -34 0 -26Z" fill="#7CC466"/><path d="M0 -60Q-15 -74 -22 -62Q-11 -66 0 -56Z" fill="#8FD16A"/>' +
+    '<path d="M0 ' + (-h) + 'L-5 ' + (-h - 8) + 'M0 ' + (-h) + 'L5 ' + (-h - 8) + 'M0 ' + (-h) + 'V' + (-h - 10) + '" stroke="#E0B13C" stroke-width="2" stroke-linecap="round"/>' +
+    '<ellipse cx="6" cy="' + c + '" rx="5" ry="10" fill="#F7CF5C"/><path d="M2 ' + (c + 10) + 'Q0 ' + (c - 4) + ' 5 ' + (c - 12) + 'M10 ' + (c + 10) + 'Q12 ' + (c - 2) + ' 8 ' + (c - 10) + '" fill="none" stroke="#7CC466" stroke-width="2.5" stroke-linecap="round"/>') + '</g>';
+}
+function pour(x, y, n, dy, spread, dur) {
+  var s = '';
+  for (var i = 0; i < n; i++) {
+    s += '<circle class="drop" style="--dy:' + dy + 'px;animation-duration:' + dur + 's;animation-delay:-' + (i * dur / n).toFixed(2) + 's" cx="' + (x + (i * 7 % (spread || 1)) - (spread || 0) / 2) + '" cy="' + y + '" r="2.3" fill="#F28DB2"/>';
+  }
+  return s;
+}
+function pile(x1, x2, top) {
+  var m = (x1 + x2) / 2, s = '<path d="M' + x1 + ' 186Q' + (m - 14) + ' ' + top + ' ' + (m + 6) + ' ' + (top + 6) + 'Q' + (x2 - 22) + ' ' + (top + 12) + ' ' + x2 + ' 186Z" fill="#F28DB2"/>';
+  for (var i = 0; i < 12; i++) s += '<circle cx="' + (x1 + 14 + (i * 29 % (x2 - x1 - 28))) + '" cy="' + (184 - (i * 7 % 20)) + '" r="2" fill="#E46F9B"/>';
+  return s;
+}
+function rolling(x, n) {
+  var s = '';
+  for (var i = 0; i < n; i++) s += '<circle class="drift" style="--dx:46px;animation-duration:2.4s;animation-delay:-' + (i * 0.8) + 's" cx="' + x + '" cy="' + (184 - i % 2 * 3) + '" r="2.3" fill="#F28DB2"/>';
+  return s;
+}
+function arrow(d, ex, ey, ang) {
+  return '<path class="dash" d="' + d + '" fill="none" stroke="#6A4CF0" stroke-width="2.6" stroke-dasharray="5 5" stroke-linecap="round"/>' +
+    '<path d="M-6 -5L1 0L-6 5" fill="none" stroke="#6A4CF0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(' + ex + ' ' + ey + ') rotate(' + ang + ')"/>';
+}
+function waves(y, x1, x2) { return '<path class="bobw" d="M' + x1 + ' ' + y + 'q8 -4 16 0t16 0M' + x2 + ' ' + (y + 5) + 'q8 -4 16 0t16 0" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".75"/>'; }
+function stinks(x, y) {
+  var s = '';
+  for (var i = 0; i < 3; i++) s += '<path class="stink" style="animation-delay:-' + (i * 0.7) + 's" d="M' + (x - 8 + i * 8) + ' ' + y + 'q-3 -4 0 -8t0 -8" fill="none" stroke="#9A8A6E" stroke-width="2" stroke-linecap="round"/>';
+  return s;
+}
+function fly(x, y, d) { return '<circle r="1.8" fill="' + INK + '"><animateMotion dur="' + d + 's" repeatCount="indefinite" path="M' + x + ' ' + y + 'q9 -7 16 0t-16 0"/></circle>'; }
+function band(fill) { return '<path d="M8 186Q8 176 20 176H280Q292 176 292 186Q292 196 280 196H20Q8 196 8 186Z" fill="' + fill + '"/>'; }
+var GR = {
+  grass: band('#A9DBA0') + '<path d="M34 182l3-8l3 8M150 181l3-9l3 9M262 182l3-8l3 8" fill="none" stroke="#5FAE5A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  lawn: band('#A9DB8C') + '<path d="M30 183l3-8l3 8M100 182l3-8l3 8M200 183l3-8l3 8M270 182l3-8l3 8" fill="none" stroke="#5FAE5A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  soil: band('#E8C98E') + '<path d="M26 187H274M44 192H256" stroke="#C99A55" stroke-width="2.5" stroke-linecap="round"/>',
+  walk: band('#DCD8E6') + '<path d="M80 176V196M160 176V196M240 176V196" stroke="#C6C0D6" stroke-width="2"/>'
+};
+var POOPBAG = '<path d="M-3.5 -1Q-5 -6 -1.5 -6.5M3.5 -1Q5 -6 1.5 -6.5" fill="none" stroke="#5FAE5A" stroke-width="1.6" stroke-linecap="round"/><path d="M-7 0Q-9 13 0 16Q9 13 7 0Z" fill="#7CC99A"/>';
+var SCOOP = '<path d="M1 -4L14 0L12 7L2 5Z" fill="#B7A2F2"/>';
+var CUP = '<path d="M2 -4L13 -1L11 7L3 5Z" fill="#fff" stroke="#B7A2F2" stroke-width="1.5"/>';
+var BASKET = '<path d="M-2 -1H18L15 10H1Z" fill="#E0B13C"/><path d="M0 3H16" stroke="#C99A3A" stroke-width="1.5"/>' + leaf(5, -3, 30, '#F4A261') + leaf(12, -2, -20, '#E76F51');
+var WATER = '#8EC3EE';
+var ACT = {
+  forest1: {
+    good: GR.grass + dog(60, 184) + poop(194, 184, 0.9) +
+      kid({ x: 165, y: 184, shirt: '#F6A9C8', hair: '#3E2A20', armR: -28, holdR: POOPBAG, swingR: -8 }) +
+      bin(262, 184, { color: '#A8A4BE', dark: '#85819C', s: 0.85 }) + arrow('M204 148Q228 104 250 128', 250, 128, 50),
+    bad: '<rect x="8" y="156" width="284" height="26" rx="12" fill="' + WATER + '"/>' + waves(165, 34, 120) + GR.grass +
+      poop(66, 186, 0.9) + stinks(66, 160) + fly(54, 154, 1.3) + fly(70, 146, 1.7) +
+      '<path d="M140 118H156M136 130H154M140 142H156" stroke="#C9C3D9" stroke-width="3" stroke-linecap="round"/>' +
+      kid({ x: 186, y: 184, walk: true, shirt: '#F6A9C8', hair: '#3E2A20', armR: -40 }) +
+      dog(250, 184) + '<path d="M214 144Q240 162 268 149" fill="none" stroke="#E86A6A" stroke-width="2"/>'
+  },
+  forest2: {
+    good: GR.grass + '<path d="M18 188L32 172H112L120 188Z" fill="#F6A9C8"/><path d="M45 172L40 188M66 172L64 188M88 172L88 188M25 180H116" stroke="#fff" stroke-width="3" opacity=".75"/><ellipse cx="70" cy="180" rx="11" ry="3.5" fill="#fff"/>' +
+      kid({ x: 156, y: 184, shirt: '#7CC99A', hair: '#2E2A3B', bun: true, armR: -78, holdR: core(8, 0, -30) }) +
+      bin(222, 184, { open: true, color: '#8FB3D9', dark: '#6F93BA', inside: '<g class="drop" style="--dy:30px;animation-duration:1.4s">' + wrapper(-10, -60, 15, '#F7CF5C') + '</g>' }),
+    bad: '<path d="M8 186Q8 176 20 176H128Q138 186 128 196H20Q8 196 8 186Z" fill="#A9DBA0"/>' +
+      '<path d="M124 178Q150 170 182 176Q222 182 252 174Q276 169 292 176V188Q292 196 284 196H128Q120 186 124 178Z" fill="' + WATER + '"/>' + waves(186, 156, 236) +
+      kid({ x: 70, y: 184, shirt: '#7CC99A', hair: '#2E2A3B', bun: true, armR: -140 }) +
+      arrow('M104 96Q168 30 214 168', 214, 168, 72) +
+      '<g><animateMotion dur="1.6s" repeatCount="indefinite" path="M104 96Q168 30 214 168" rotate="auto"/>' + wrapper(0, 0, 0, '#F7CF5C') + '</g>' +
+      '<g class="bobw">' + wrapper(246, 184, -15, '#F28DB2') + '</g><g class="bobw" style="animation-delay:-1.2s">' + core(186, 185, 70) + '</g>'
+  },
+  farm1: {
+    good: GR.soil + sack(32, 162, { w: 28, h: 40, l1: 'PLANT' }) +
+      corn(140, 184, 78) + corn(190, 184, 86, 'b') + corn(240, 184, 76, 'c') +
+      kid({ x: 82, y: 184, hat: true, shirt: '#F4A261', armR: -55, holdR: SCOOP }) +
+      pour(128, 146, 3, 34, 4, 1.2) + '<ellipse cx="128" cy="183" rx="6" ry="2" fill="#F28DB2"/>',
+    bad: GR.soil + corn(206, 184, 80) + corn(256, 184, 76, 'b') +
+      kid({ x: 76, y: 184, hat: true, shirt: '#7CC99A', armR: -95, armL: 20 }) +
+      sack(128, 106, { w: 40, h: 54, rot: 125, open: true, l1: 'PLANT' }) +
+      pour(150, 128, 9, 30, 10, 0.9) + pile(118, 236, 150) + rolling(238, 3)
+  },
+  farm2: {
+    good: '<rect x="8" y="126" width="284" height="22" rx="10" fill="' + WATER + '"/>' + waves(134, 30, 214) +
+      '<path d="M8 160Q8 146 22 146H278Q292 146 292 160V184Q292 196 280 196H20Q8 196 8 184Z" fill="#A9DBA0"/>' +
+      '<path d="M24 120V150M64 120V150M104 120V150M144 120V150M184 120V150M224 120V150M264 120V150" stroke="#B88A66" stroke-width="5" stroke-linecap="round"/><path d="M18 128H282M18 140H282" stroke="#C9A27E" stroke-width="3.5" stroke-linecap="round"/>' +
+      '<rect x="142" y="157" width="92" height="8" rx="3" fill="' + WATER + '"/>' +
+      cow(108, 184, 1.05, 60) +
+      '<rect x="138" y="162" width="100" height="22" rx="4" fill="#B88A66"/><path d="M146 169H230" stroke="#9C7452" stroke-width="2"/><path d="M146 184V190M230 184V190" stroke="#8A6448" stroke-width="5" stroke-linecap="round"/>',
+    bad: '<rect x="8" y="124" width="284" height="32" rx="14" fill="#A9DBA0"/>' +
+      '<path d="M8 160Q8 150 20 150H280Q292 150 292 160V186Q292 196 280 196H20Q8 196 8 186Z" fill="' + WATER + '"/>' + waves(160, 24, 226) +
+      '<ellipse cx="150" cy="176" rx="48" ry="8" fill="#B79A6E" opacity=".5"/>' +
+      cow(116, 180, 1.05, 58) +
+      '<g class="drift" style="--dx:60px;animation-duration:4s">' + poop(196, 183, 0.65) + '</g>' +
+      '<path d="M8 174Q60 168 110 174T210 174T292 172V186Q292 196 280 196H20Q8 196 8 186Z" fill="' + WATER + '" opacity=".88"/>' + waves(185, 50, 210) +
+      '<ellipse class="bobw" cx="160" cy="151" rx="12" ry="2.5" fill="none" stroke="#fff" stroke-width="2" opacity=".8"/>'
+  },
+  city1: {
+    good: GR.walk + leafPile(52, 186, 9, 56) +
+      '<path d="M100 184L86 112" stroke="#B88A66" stroke-width="3.5" stroke-linecap="round"/><path d="M90 184H110M93 184V189M98 184V189M103 184V189M108 184V189" stroke="#8C8AA0" stroke-width="2" stroke-linecap="round"/>' +
+      kid({ x: 160, y: 184, skin: '#C68B59', shirt: '#B7A2F2', hair: '#2E2A3B', armR: -78, holdR: BASKET }) +
+      bin(228, 184, { open: true, color: '#7CC99A', dark: '#5FAE5A', icon: 'leaf', label: 'COMPOST',
+        inside: '<g class="drop" style="--dy:30px;animation-duration:1.5s">' + leaf(-8, -62, 30, '#F4A261') + '</g><g class="drop" style="--dy:30px;animation-duration:1.5s;animation-delay:-.75s">' + leaf(-2, -64, -20, '#E76F51') + '</g>' }),
+    bad: '<rect x="8" y="148" width="284" height="24" rx="8" fill="#DCD8E6"/><path d="M80 148V172M160 148V172" stroke="#C6C0D6" stroke-width="2"/>' +
+      '<rect x="8" y="170" width="284" height="6" fill="#C6C0D6"/><path d="M8 176H292V188Q292 196 284 196H16Q8 196 8 188Z" fill="#9C98B4"/><path d="M30 187H54M86 187H110M142 187H166" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>' +
+      '<text x="240" y="160" text-anchor="middle" font-size="6.5" font-weight="800" fill="#7A7692">DRAINS TO CREEK</text><path d="M226 164q3 -2 6 0t6 0t6 0t6 0" fill="none" stroke="#7A7692" stroke-width="1.5" stroke-linecap="round"/>' +
+      '<rect x="214" y="168" width="52" height="12" rx="3" fill="#3E3A4F"/><path d="M222 170.5V177.5M230 170.5V177.5M238 170.5V177.5M246 170.5V177.5M254 170.5V177.5" stroke="#6E6886" stroke-width="2.5" stroke-linecap="round"/>' +
+      leaf(150, 164, 40, '#E9C46A') + leaf(166, 166, -30, '#E76F51') +
+      kid({ x: 118, y: 164, skin: '#C68B59', shirt: '#B7A2F2', hair: '#2E2A3B', armR: -35 }) +
+      '<g transform="translate(144 125)"><g class="swing" style="--r:-7deg;animation-duration:.8s"><path d="M0 0L40 35" stroke="#B88A66" stroke-width="3.5" stroke-linecap="round"/><path d="M34 31L48 27L56 41L40 45Z" fill="#E0B13C"/></g></g>' +
+      '<g class="drift" style="--dx:34px;animation-duration:1.6s">' + leaf(204, 168, 20, '#F4A261') + '</g>' +
+      '<g class="drift" style="--dx:34px;animation-duration:1.6s;animation-delay:-.8s">' + leaf(200, 171, -40, '#E76F51') + '</g>'
+  },
+  city2: {
+    good: GR.lawn + sack(252, 161, { w: 30, h: 42, l1: 'LAWN' }) +
+      kid({ x: 116, y: 184, s: 1.22, shirt: '#8FB3D9', hair: '#2E2A3B', armR: -55, holdR: CUP }) +
+      pour(170, 136, 3, 42, 4, 1.3) +
+      kid({ x: 208, y: 184, s: 0.88, skin: '#8D5A3B', shirt: '#F6A9C8', hair: '#2E2A3B', bun: true, armR: -72 }),
+    bad: GR.lawn +
+      kid({ x: 82, y: 184, shirt: '#F4A261', armR: -100 }) +
+      sack(140, 104, { w: 44, h: 58, rot: 150, open: true, l1: 'LAWN' }) +
+      pour(154, 134, 10, 26, 10, 0.9) + pile(118, 224, 152) + rolling(226, 3)
+  }
+};
+
 /* ---------- content ---------- */
 var ZONES = ['forest', 'farm', 'city'];
 var Z = {
@@ -419,30 +653,279 @@ var PROMISES = [
 var LAKE_WORDS = { clear: 'clear', green: 'a little green', verygreen: 'very green', hab: 'in trouble!', party: 'sparkling!' };
 
 /* ---------- state ---------- */
+// Manual physical placement, managed from /control on the ESP32.
+var UPSTREAM={forest:true,farm:true,city:true};
+function applyZones(data){
+   var changed=[];
+   ['forest','farm','city'].forEach(function(z){
+     if(typeof data[z]==='boolean'&&UPSTREAM[z]!==data[z]){
+       UPSTREAM[z]=data[z];changed.push(z);
+     }
+   });
+   if(changed.length){
+     var inZone=current&&/^([qr]):(forest|farm|city)/.exec(current);
+     if(inZone&&!UPSTREAM[inZone[2]]){home();}
+     else if(current==='home')updateHomeZones(changed);
+   }
+}
+var pollTimer, staleTimer, activeRequest, pendingAction, pendingLake;
+var failures=0, pollNow=false, lastSnapshot=0;
+var lastPumpState='loading';
+function renderPump(state){
+  lastPumpState=state;
+  var btn=stage.querySelector('.waterup');
+  if(!btn || btn.dataset.state===state)return;
+  btn.dataset.state=state;
+  btn.disabled=state!=='off' && state!=='on';
+  btn.setAttribute('aria-busy',String(state==='loading'));
+  var icon='<svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true">';
+  if(state==='off'){
+    icon+='<path fill="#9EE6FF" d="M13 2C10 9 2 15 2 22a11 11 0 0 0 22 0C24 15 16 9 13 2Z"/>'+
+      '<path d="M7 21q0-3 3-6M29 20V5m-5 5 5-5 5 5" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+  }else if(state==='on'){
+    icon+='<rect x="6" y="6" width="24" height="24" rx="6" fill="#FFF2ED"/><path d="M11 15v-2q0-2 2-2h3" fill="none" stroke="#FFB4B1" stroke-width="3" stroke-linecap="round"/>';
+  }
+  btn.innerHTML=(btn.disabled?'':icon+'</svg>')+
+    ({off:'Bring Water Up',on:'Stop Pump',loading:'Loading...',error:'Loading..'})[state];
+}
+function togglePump(btn){
+  if(btn.disabled || pendingAction || (activeRequest && activeRequest.action))return;
+  if(Date.now()-lastSnapshot>=8000){resumeStatus();return;}
+  pendingAction=btn.dataset.state==='on'?'off':'on';
+  renderPump('loading');
+  requestUpdate();
+}
+function blockedZone(z){
+ var old=stage.querySelector('.zone-notice');if(old)old.remove();
+ var el=document.createElement('div');el.className='zone-notice';el.setAttribute('role','status');
+ el.textContent='This place is after the reservoir! Move the '+Z[z].name.toLowerCase()+' upstream (before the reservoir) to explore it.';
+ stage.appendChild(el);setTimeout(function(){if(el.parentNode)el.remove();},4300);
+}
 var S;
-function reset() { S = { order: [], solved: {}, promise: 'scoop', lake: 'clear', connected: false }; }
+function reset() {
+  S = { order: [], solved: {}, promise: 'scoop', lake: S ? S.lake : 'unknown', connected: !!(S && S.connected) };
+}
+function restartGame(){
+  // Only end this player's temporary celebration. Navigation never cleans a lake.
+  if(S.lake==='party' && document.querySelector('.party'))lake('clear');
+  reset();
+  home();
+}
 reset();
 var timers = [];
 function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 
 /* ---------- talking to the ESP32 ---------- */
-function api(path) {
-  var ctl = window.AbortController ? new AbortController() : null;
-  if (ctl) setTimeout(function () { ctl.abort(); }, 1500);
-  return fetch(path, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' });
+function setConnected(ok){
+  S.connected=ok;
+  var el=stage.querySelector('.conn');
+  if(el){
+    el.classList.toggle('ok',ok);
+    el.lastChild.textContent=ok?'Model connected':'Model offline';
+  }
 }
-function lake(state) {
-  S.lake = state;
-  api('/api/lake?state=' + state).then(function (r) { return r.json(); }).then(function (j) { if (j && j.ok) S.connected = true; }).catch(function () {});
+function expireSnapshot(){
+  lastSnapshot=0;
+  setConnected(false);
+  renderPump('error');
 }
-function ping() {
-  api('/api/ping').then(function (r) { return r.json(); }).then(function () {
-    S.connected = true;
-    var el = document.querySelector('.conn');
-    if (el) { el.classList.add('ok'); el.lastChild.textContent = 'Model connected'; }
-  }).catch(function () {});
+// HTTP remains available during startup and if the socket stops responding.
+var socket=null, live=false, liveWatch, retrySocket, waitingLight, retryDelay=1000;
+function applySnapshot(data){
+    if(!data.zones || typeof data.status!=='string')throw Error('Invalid snapshot');
+    if(data.command)lastCommand=data.command;
+    // Reconcile only our unacknowledged intent. Never replay power commands.
+    if(wantedLake && data.command && (!waitingLight || data.command===wantedLake.id)){
+      var otherPlayer=data.command!=='boot' && data.command.indexOf(lakeClient)!==0;
+      if(data.command===wantedLake.id || (otherPlayer && wantedLake.after && data.command!==wantedLake.after)){
+        wantedLake=null;
+        clearTimeout(waitingLight);waitingLight=null;
+      }else{
+        wantedLake.after=data.command;
+        pendingLake=wantedLake;
+      }
+    }
+    saveLakeIntent();
+    if(!wantedLake && data.effect){
+      var confirmed=data.effect==='bloom'?'hab':data.effect;
+      if(LAKE_WORDS[confirmed] && S.lake!==confirmed && !stage.querySelector('.res.bad')){
+        S.lake=confirmed;
+        var chip=stage.querySelector('.chip');
+        if(chip)chip.innerHTML=homeChip();
+      }
+    }
+    failures=0;
+    setConnected(true);
+    lastSnapshot=Date.now();
+    clearTimeout(staleTimer);
+    staleTimer=setTimeout(expireSnapshot,8000);
+    applyZones(data.zones);
+    var status=data.status;
+    if(status==='working'||status==='not_verified'){
+      renderPump('loading');return 500;
+    }else renderPump(status==='on'||status==='off'?status:'error');
+    return 2000;
 }
+function disconnectLive(){
+  var old=socket;
+  socket=null;live=false;
+  clearTimeout(liveWatch);clearTimeout(waitingLight);waitingLight=null;
+  clearTimeout(retrySocket);
+  if(old)old.close();
+  if(document.hidden)return;
+  requestUpdate();
+  retrySocket=setTimeout(connectLive,retryDelay);
+  retryDelay=Math.min(15000,retryDelay*2);
+}
+function connectLive(){
+  if(socket || document.hidden || !window.WebSocket || location.hostname!=='192.168.4.1')return;
+  clearTimeout(retrySocket);
+  var ws;
+  try{ws=socket=new WebSocket('ws://192.168.4.1:81/live');}
+  catch(e){disconnectLive();return;}
+  liveWatch=setTimeout(disconnectLive,4000);
+  ws.onclose=ws.onerror=function(){if(socket===ws)disconnectLive();};
+  ws.onmessage=function(event){
+    if(socket!==ws)return;
+    var data;
+    try{data=JSON.parse(event.data);}catch(e){disconnectLive();return;}
+    if(!data.zones || !data.command || typeof data.status!=='string'){disconnectLive();return;}
+    clearTimeout(liveWatch);
+    liveWatch=setTimeout(disconnectLive,6000);
+    live=true;retryDelay=1000;
+    clearTimeout(pollTimer);
+    if(activeRequest){
+      if(activeRequest.read)activeRequest.cancel();
+      else return;
+    }
+    if(pendingAction || pendingLake)return;
+    applySnapshot(data);
+    if(pendingLake)requestUpdate();
+  };
+}
+function requestUpdate(){
+  clearTimeout(pollTimer);
+  pollNow=true;
+  if(activeRequest){
+    // Interrupt only a read. Never abort a power command to refresh the UI.
+    if(activeRequest.read && (pendingAction || pendingLake))activeRequest.cancel();
+    return;
+  }
+  runRequest();
+}
+function runRequest(){
+  if(activeRequest)return;
+  var action=pendingAction, light=!action && pendingLake;
+  var read=!action && !light;
+  if(read && (document.hidden || live)){pollNow=false;return;}
+  if(action)pendingAction=null;
+  if(light)pendingLake=null;
+  if(read)pollNow=false;
+  var path=action?'/api/pump':'/api/status';
+  if(read && failures)path+='?missed='+failures;
+  if(light){
+    path='/api/lake?state='+light.state+'&id='+light.id;
+    if(light.sent && light.after)path+='&after='+encodeURIComponent(light.after);
+    if(light.state==='bloom')path+='&elapsed='+Math.min(3900,Date.now()-light.start);
+    light.sent=true;
+    saveLakeIntent();
+    if(live && socket && socket.readyState===1){
+      clearTimeout(waitingLight);
+      waitingLight=setTimeout(disconnectLive,2000);
+      try{socket.send(path.split('?')[1]);}catch(e){disconnectLive();}
+      return;
+    }
+  }
+  var opts={cache:'no-store'};
+  if(action){
+    opts.method='POST';
+    opts.headers={'Content-Type':'application/x-www-form-urlencoded'};
+    opts.body='action='+action;
+  }
+  var ctl=window.AbortController?new AbortController():null;
+  if(ctl)opts.signal=ctl.signal;
+  var job=activeRequest={read:read,action:action,cancel:function(){
+    job.cancelled=true;
+    if(ctl)ctl.abort();
+  }};
+  var timeout=setTimeout(function(){if(ctl)ctl.abort();},5000);
+  var delay=2000;
+  fetch(path,opts).then(function(r){
+    if(!r.ok)throw Error('HTTP '+r.status);
+    return r.json();
+  }).then(function(data){
+    if(job.cancelled || action)return;
+    if(data.command)lastCommand=data.command;
+    if(light){
+      if(data.command===light.id && data.effect===light.state && wantedLake===light)wantedLake=null;
+      if(wantedLake && wantedLake!==light && data.command)wantedLake.after=data.command;
+      saveLakeIntent();
+      return;
+    }
+    delay=applySnapshot(data);
+  }).catch(function(err){
+    if(job.cancelled)return;
+    console.warn(path,err.message);
+    if(action)renderPump('error');
+    if(read){
+      failures++;
+      if(!lastSnapshot || Date.now()-lastSnapshot>=8000)expireSnapshot();
+      delay=failures===1?400:2000;
+    }
+  }).then(function(){
+    clearTimeout(timeout);
+    activeRequest=null;
+    // Reconcile writes by reading. Never replay a POST after a timeout.
+    if(pendingAction || pendingLake || pollNow || action)runRequest();
+    else if(!document.hidden && !live)pollTimer=setTimeout(runRequest,delay);
+  });
+}
+var wantedLake=null, lastCommand=null;
+var lakeClient=Math.random().toString(36).slice(2,12)+'x', lakeSeq=0;
+// Preserve only the newest unconfirmed lake change across a reload in this tab.
+function saveLakeIntent(){
+  try{
+    if(wantedLake && wantedLake.state!=='party'){
+      sessionStorage.setItem('lakeIntent',JSON.stringify({client:lakeClient,seq:lakeSeq,intent:wantedLake}));
+    }else sessionStorage.removeItem('lakeIntent');
+  }catch(e){} // In-memory recovery still works when storage is unavailable.
+}
+try{
+  var saved=JSON.parse(sessionStorage.getItem('lakeIntent'));
+  if(saved && saved.intent && ['clear','bloom'].indexOf(saved.intent.state)>=0){
+    lakeClient=saved.client;lakeSeq=saved.seq;
+    wantedLake=saved.intent;
+    S.lake=wantedLake.state==='bloom'?'hab':wantedLake.state;
+  }
+}catch(e){}
+function lake(state){
+  S.lake=state==='bloom'?'clear':state;
+  clearTimeout(waitingLight);waitingLight=null;
+  wantedLake=pendingLake={state:state,start:Date.now(),after:lastCommand,
+    id:lakeClient+(++lakeSeq).toString(36),sent:false};
+  saveLakeIntent();
+  requestUpdate();
+}
+function resumeStatus(){
+  if(document.hidden)return;
+  connectLive();
+  if(live)return;
+  clearTimeout(staleTimer);
+  lastSnapshot=0;
+  renderPump('loading');
+  if(activeRequest && activeRequest.read)activeRequest.cancel();
+  requestUpdate();
+}
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden){
+    disconnectLive();
+    clearTimeout(pollTimer);
+    if(activeRequest && activeRequest.read)activeRequest.cancel();
+  }else resumeStatus();
+});
+window.addEventListener('pageshow',function(e){if(e.persisted)resumeStatus();});
+window.addEventListener('online',resumeStatus);
 
 /* ---------- screens ---------- */
 var current = null;
@@ -456,42 +939,90 @@ function chAt(c, extra) {
   return '<div class="ch ' + (extra || '') + '" style="left:' + c.x + 'px;' + (c.top !== undefined ? 'top:' + c.top : 'bottom:' + c.y) + 'px">' + blob(c) + '</div>';
 }
 
+function homeComplete() {
+  var available=ZONES.filter(function(z){return UPSTREAM[z];});
+  return available.length>0&&available.every(function(z){return S.order.indexOf(z)>=0;});
+}
+function homeHero() {
+  return '<h1>'+(homeComplete()?'You helped every place!':'Where will you help the water today?')+'</h1>'+
+    (homeComplete()?'<button class="btn wide" data-act="pledge">Make my Water Promise'+I.arrow+'</button>'
+    :'<p>Pick a place. Your choices change the real lake on the table!</p>');
+}
+function lakeCharacter() {
+  var mood=S.lake==='hab'?'worried':(S.lake==='verygreen'?'sad':'happy');
+  return blob(C('splash',52,{mood:mood}));
+}
+function homeChip() {
+  if(S.lake==='unknown')return lakeCharacter()+'<span>Checking lake...</span>';
+  return lakeCharacter()+'<span>Our lake is <b>'+LAKE_WORDS[S.lake]+'</b></span>';
+}
+function zoneCard(z, extraClass) {
+  var done=S.order.indexOf(z)>=0, zz=Z[z], allowed=UPSTREAM[z];
+  return '<div class="card'+(allowed?'':' downstream')+(extraClass?' '+extraClass:'')+
+    '" data-zone="'+z+'" style="background:'+zz.bg+'" data-act="'+(allowed?'':'blocked:'+z)+'">'+model(z,256)+
+    '<h2>'+zz.name+'</h2><p class="s" style="color:'+zz.ink+'">'+zz.sub+'</p>'+
+    '<p class="m" style="color:'+zz.meta+'">'+(allowed?(done?'2 questions · done!':'2 questions'):'Downstream · after reservoir')+'</p>'+
+    (!allowed?'<button class="btn" data-act="blocked:'+z+'">Move upstream to play</button>'
+    :done?'<button class="btn done" data-act="q:'+z+'1">'+check('#5A3FD6',22)+'Play again</button>'
+    :'<button class="btn" data-act="q:'+z+'1">Let\'s go!</button>')+'</div>';
+}
+// Update only the placement-dependent parts. Keep the screen DOM and character
+// animations alive instead of re-running the whole-screen fade-in.
+var zoneFadeTimers={};
+function updateHomeZones(changed) {
+  var root=stage.querySelector('.home');
+  if(!root)return;
+  var hero=root.querySelector('.hero');
+  if(hero) {
+    var complete=homeComplete()?'1':'0';
+    if(hero.getAttribute('data-complete')!==complete){
+      hero.innerHTML=homeHero();
+      hero.setAttribute('data-complete',complete);
+    }
+  }
+  changed.forEach(function(z){
+    var node=root.querySelector('[data-zone="'+z+'"]');
+    if(!node)return;
+    clearTimeout(zoneFadeTimers[z]);
+    node.classList.add('zone-swap-out');
+    zoneFadeTimers[z]=setTimeout(function(){
+      var replacement=document.createElement('div');
+      replacement.innerHTML=zoneCard(z,'zone-swap-in');
+      var next=replacement.firstChild;
+      if(!node.parentNode)return;
+      node.parentNode.replaceChild(next,node);
+      setTimeout(function(){next.classList.remove('zone-swap-in');},300);
+    },180);
+  });
+}
 function home() {
-  var all = ZONES.every(function (z) { return S.order.indexOf(z) >= 0; });
-  var tiles = [0, 1, 2].map(function (i) {
-    var z = S.order[i];
-    if (z) return '<div class="tw"><div class="tile on" style="background:' + Z[z].bg + '">' + model(z, 76) + '</div><span class="tick">' + check('#fff', 16) + '</span><span class="tl">' + Z[z].name + '</span></div>';
-    return '<div class="tw"><div class="tile">' + I.plus + '</div><span class="tl">' + ['1st', '2nd', '3rd'][i] + ' place</span></div>';
+  var tiles=[0,1,2].map(function(i){
+    var z=S.order[i];
+    if(z)return '<div class="tw"><div class="tile on" style="background:'+Z[z].bg+'">'+model(z,76)+'</div><span class="tick">'+check('#fff',16)+'</span><span class="tl">'+Z[z].name+'</span></div>';
+    return '<div class="tw"><div class="tile">'+I.plus+'</div><span class="tl">'+['1st','2nd','3rd'][i]+' place</span></div>';
   }).join('');
-  var cards = ZONES.map(function (z) {
-    var done = S.order.indexOf(z) >= 0, zz = Z[z];
-    return '<div class="card" style="background:' + zz.bg + '">' + model(z, 256) +
-      '<h2>' + zz.name + '</h2><p class="s" style="color:' + zz.ink + '">' + zz.sub + '</p>' +
-      '<p class="m" style="color:' + zz.meta + '">' + (done ? '2 questions · done!' : '2 questions') + '</p>' +
-      (done ? '<button class="btn done" data-act="q:' + z + '1">' + check('#5A3FD6', 22) + 'Play again</button>'
-            : '<button class="btn" data-act="q:' + z + '1">Let\'s go!</button>') + '</div>';
-  }).join('');
-  show('home',
-    '<div class="home" style="position:absolute;inset:0">' +
-      '<div class="top"><div class="brand">' + I.drop + 'Watershed Heroes</div>' +
-        '<div class="topr"><span class="conn' + (S.connected ? ' ok' : '') + '"><i></i><span>' + (S.connected ? 'Model connected' : 'Model offline') + '</span></span>' +
-        '<div class="chip">' + blob(C('splash', 52)) + '<span>Our lake is <b>' + LAKE_WORDS[S.lake] + '</b></span></div></div></div>' +
-      '<div class="hero"><h1>' + (all ? 'You helped every place!' : 'Where will you help the water today?') + '</h1>' +
-        (all ? '<button class="btn wide" data-act="pledge">Make my Water Promise' + I.arrow + '</button>'
-             : '<p>Pick a place. Your choices change the real lake on the table!</p>') + '</div>' +
-      '<div class="tiles">' + tiles + '</div>' +
-      '<div class="cards">' + cards + '</div>' +
+  show('home','<div class="home" style="position:absolute;inset:0">'+
+    '<div class="top"><div class="brand">'+I.drop+'Ocean Baby GO</div>'+
+    '<div class="topr"><span class="conn'+(S.connected?' ok':'')+'"><i></i><span>'+(S.connected?'Model connected':'Model offline')+'</span></span>'+
+    '<div class="chip">'+homeChip()+'</div>'+
+    '<button class="btn waterup" data-act="waterup" aria-live="polite" disabled>Loading...</button></div></div>'+
+    '<div class="hero" data-complete="'+(homeComplete()?'1':'0')+'">'+homeHero()+'</div>'+
+    '<div class="tiles">'+tiles+'</div>'+
+    '<div class="cards">'+ZONES.map(function(z){return zoneCard(z);}).join('')+'</div>'+
     '</div>');
-  ping();
+  if(live && !activeRequest && !pendingAction && Date.now()-lastSnapshot<8000){
+    renderPump(lastPumpState);
+  }else requestUpdate();
 }
 
 function question(id) {
-  var q = Q[id], z = Z[q.z];
+  var q=Q[id];
+  if(!UPSTREAM[q.z]){home();blockedZone(q.z);return;}
+  var z=Z[q.z];
   var opts = q.goodFirst ? [['good', q.good], ['bad', q.bad]] : [['bad', q.bad], ['good', q.good]];
   var optHtml = opts.map(function (o, i) {
     return '<button class="opt" data-act="pick:' + id + ':' + o[0] + '"><span class="letter">' + 'AB'[i] + '</span>' +
-      '<div class="art">' + (o[1].ground ? ground(o[1].ground).replace('class="gnd"', 'class="gnd"') : '') +
-      '<div class="row">' + o[1].chars.map(function (c) { return blob(c); }).join('') + '</div></div>' +
+      '<div class="art"><svg width="420" height="204" viewBox="0 54 300 146" aria-hidden="true">' + ACT[id][o[0]] + '</svg></div>' +
       '<h2>' + o[1].label + '</h2><p>' + o[1].sub + '</p></button>';
   }).join('');
   var dots = '<i class="' + (q.n === 1 ? 'on' : 'done') + '"></i><i class="' + (q.n === 2 ? 'on' : '') + '"></i>';
@@ -568,12 +1099,12 @@ function result(id, outcome) {
         '<div class="acts">' + acts + '</div></div></div>' +
     '</div>');
   if (hab) {
-    lake('clear');
+    lake('bloom');
     var root = stage.querySelector('.res'), cellEls = stage.querySelectorAll('.cell');
     var step = function (n, st) {
       root.classList.add('p' + n);
       for (var i = 0; i < cellEls.length; i++) cellEls[i].classList.toggle('sel', i === Math.min(n, 2));
-      lake(st);
+      S.lake=st;
     };
     later(function () { step(1, 'green'); }, 1300);
     later(function () { step(2, 'verygreen'); }, 2600);
@@ -604,7 +1135,6 @@ function pledge() {
         '<span class="i">I promise to:</span><span class="big">' + p.label + '</span><div class="nm">Name<i></i></div></div>' +
         '<div class="acts"><button class="btn" data-act="promise-go">' + check('#fff', 24) + 'I promise!</button><button class="btn ghost" data-act="home">Back to places</button></div></div>' +
     '</div>');
-  lake('clear');
 }
 
 function party() {
@@ -632,6 +1162,8 @@ stage.addEventListener('click', function (e) {
   var a = el.getAttribute('data-act').split(':');
   switch (a[0]) {
     case 'home': home(); break;
+    case 'waterup': togglePump(el); break;
+    case 'blocked': blockedZone(a[1]); break;
     case 'q': question(a[1]); break;
     case 'pick':
       el.classList.add('pressed');
@@ -640,7 +1172,7 @@ stage.addEventListener('click', function (e) {
     case 'pledge': pledge(); break;
     case 'promise': S.promise = a[1]; pledge(); break;
     case 'promise-go': party(); break;
-    case 'again': reset(); lake('clear'); home(); break;
+    case 'again': restartGame(); break;
   }
 });
 
@@ -648,12 +1180,14 @@ stage.addEventListener('click', function (e) {
 var idleT = null;
 function poke() {
   clearTimeout(idleT);
-  idleT = setTimeout(function () { if (current !== 'home' || S.order.length) { reset(); lake('clear'); home(); } }, 120000);
+  idleT = setTimeout(function () { if (current !== 'home' || S.order.length) { restartGame(); } }, 120000);
 }
 stage.addEventListener('pointerdown', poke);
 
-lake('clear');
+// Opening a second browser must not reset another player's LEDs.
 home();
+connectLive();
+
 </script>
 </body>
 </html>

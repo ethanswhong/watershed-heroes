@@ -1,0 +1,23 @@
+name: Compile ESP32 firmware
+
+on:
+  push:
+    branches: [feature/upstream-downstream-control]
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.3
+          arduino-cli lib install "Adafruit NeoPixel" "ArduinoJson"
+      - name: Build native TPAP mode
+        run: |
+          cp firmware/WatershedHeroes/tapo_config.example.h firmware/WatershedHeroes/tapo_config.h
+          arduino-cli compile --fqbn esp32:esp32:adafruit_feather_esp32_v2 firmware/WatershedHeroes --warnings all
